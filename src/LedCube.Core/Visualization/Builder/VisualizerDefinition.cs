@@ -23,6 +23,21 @@ public sealed class LayerDefinition
     public ColorMappingDefinition Color { get; set; } = new();
     public TimingDefinition Timing { get; set; } = new();
     public BlendMode Blend { get; set; } = BlendMode.Max;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WaveParameters? Wave { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HelixParameters? Helix { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticleParameters? Particles { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SphereParameters? Sphere { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScannerParameters? Scanner { get; set; }
 }
 
 public sealed class ControlSourceDefinition
@@ -73,7 +88,7 @@ public sealed record RgbColorDefinition
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum EffectKind { FullVolume, Plane, SpectrumColumns, Pulse, Rain }
+public enum EffectKind { FullVolume, Plane, SpectrumColumns, Pulse, Rain, Wave, Helix, Particles, Sphere, Scanner }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ControlSourceKind { Constant, OverallLevel, AudioBand, BeatTrigger, Oscillator }

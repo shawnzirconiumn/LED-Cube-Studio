@@ -4,7 +4,7 @@ using LedCube.Core.Scene;
 
 namespace LedCube.Core.Visualization.Builder;
 
-public sealed class CustomVisualizerRuntime : IVisualizer
+public sealed partial class CustomVisualizerRuntime : IVisualizer
 {
     private CompiledDefinition _compiled;
     private string _id;
@@ -117,6 +117,11 @@ public sealed class CustomVisualizerRuntime : IVisualizer
             EffectKind.SpectrumColumns => new SpectrumColumnsLayer(definition),
             EffectKind.Pulse => new PulseLayer(definition),
             EffectKind.Rain => new RainLayer(definition),
+            EffectKind.Wave => new WaveLayer(definition),
+            EffectKind.Helix => new HelixLayer(definition),
+            EffectKind.Particles => new ParticleLayer(definition),
+            EffectKind.Sphere => new SphereLayer(definition),
+            EffectKind.Scanner => new ScannerLayer(definition),
             _ => throw new VisualizerDefinitionException($"Unsupported effect '{definition.Effect}'.")
         };
         protected static double Coordinate(int x, int y, int z, VoxelScene scene, Axis axis) => axis switch
