@@ -271,21 +271,34 @@
                 </Grid>
 
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioBand}">
-                  <TextBlock Text="Frequency Band" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.FrequencyBandChoices}"
-                            SelectedItem="{Binding Builder.SelectedLayer.FrequencyBandChoice}"
-                            ToolTip.Tip="Selects one of the eight analyzed music frequency ranges." />
+                  <TextBlock Text="Band Layout" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.BandLayoutChoices}"
+                            SelectedItem="{Binding Builder.SelectedLayer.BandLayoutChoice}"
+                            ToolTip.Tip="Use 3 Bands for bass, midrange, and treble or 8 Bands for finer control." />
                 </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowReactionStrength}">
+                <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioBand}">
+                  <TextBlock Text="Frequency Band" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.FrequencyBandChoices}"
+                            SelectedItem="{Binding Builder.SelectedLayer.FrequencyBandChoice}"
+                            ToolTip.Tip="Selects the frequency range used by this layer." />
+                </Grid>
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowReactionStrength}">
                   <TextBlock Text="Reaction Strength" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="25" Maximum="300" Value="{Binding Builder.SelectedLayer.ReactionStrengthPercent}"
+                  <Slider Grid.Column="1" Minimum="0" Maximum="300" TickFrequency="25" TickPlacement="BottomRight"
+                          SmallChange="25" LargeChange="50" Value="{Binding Builder.SelectedLayer.ReactionStrengthPercent}"
                           ToolTip.Tip="{Binding Builder.SelectedLayer.ReactionStrengthHelp}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ReactionStrengthDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*,*" Margin="6,0">
+                    <TextBlock Text="0%" FontSize="11" Opacity="0.72" />
+                    <TextBlock Grid.Column="1" Text="100%" FontSize="11" Opacity="0.72" />
+                    <TextBlock Grid.Column="2" Text="300%" HorizontalAlignment="Right" FontSize="11" Opacity="0.72" />
+                  </Grid>
                 </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowOscillatorFrequency}">
                   <TextBlock Text="Auto Pulse" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="10" Value="{Binding Builder.SelectedLayer.Frequency}"
+                  <Slider Grid.Column="1" Minimum="0" Maximum="{Binding Builder.SelectedLayer.FrequencyMaximum}"
+                          SmallChange="0.1" LargeChange="1" Value="{Binding Builder.SelectedLayer.Frequency}"
                           ToolTip.Tip="How many automatic cycles happen each second." />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.AutoPulseDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
@@ -305,7 +318,9 @@
                 </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowRainbowControls}">
                   <TextBlock Text="Rainbow Speed" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="-2" Maximum="2" Value="{Binding Builder.SelectedLayer.RainbowSpeed}" />
+                  <Slider Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.RainbowSpeedMinimum}"
+                          Maximum="{Binding Builder.SelectedLayer.RainbowSpeedMaximum}"
+                          SmallChange="0.05" LargeChange="0.25" Value="{Binding Builder.SelectedLayer.RainbowSpeed}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RainbowSpeedDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
@@ -318,9 +333,59 @@
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.IntensityDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowWaveShape}">
+                  <TextBlock Text="Wavelength" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="5" Maximum="200" SmallChange="1" LargeChange="10"
+                          Value="{Binding Builder.SelectedLayer.WavelengthPercent}"
+                          ToolTip.Tip="Distance between wave crests as a percentage of the Travel Axis. 100% fits one full wave." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.WavelengthDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowWaveShape}">
+                  <TextBlock Text="Amplitude" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                          Value="{Binding Builder.SelectedLayer.WaveAmplitudePercent}"
+                          ToolTip.Tip="Maximum sideways displacement as a percentage of the cube dimension across the wave." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.WaveAmplitudeDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowRadius}">
+                  <TextBlock Text="Radius" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                          Value="{Binding Builder.SelectedLayer.RadiusPercent}"
+                          ToolTip.Tip="Radius as a percentage of the shortest dimension across the shape." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RadiusDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowHelixTurns}">
+                  <TextBlock Text="Turns" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="8" SmallChange="0.05" LargeChange="0.25"
+                          Value="{Binding Builder.SelectedLayer.HelixTurns}"
+                          ToolTip.Tip="Number of turns the coil makes along its axis. Zero makes a straight line." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.HelixTurnsDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowSphereExpansion}">
+                  <TextBlock Text="Expansion" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                          Value="{Binding Builder.SelectedLayer.SphereExpansionPercent}"
+                          ToolTip.Tip="How far the shell expands and contracts around its base radius, as a percentage of the shortest cube dimension." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.SphereExpansionDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowThickness}">
+                  <TextBlock Text="{Binding Builder.SelectedLayer.ThicknessLabel}" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.ThicknessMinimumPercent}"
+                          Maximum="100" SmallChange="1" LargeChange="5" Value="{Binding Builder.SelectedLayer.ThicknessPercent}"
+                          ToolTip.Tip="{Binding Builder.SelectedLayer.ThicknessHelp}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ThicknessDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowSpeed}">
-                  <TextBlock Text="{Binding Builder.SelectedLayer.SpeedLabel}" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="2" Value="{Binding Builder.SelectedLayer.Speed}" />
+                  <TextBlock Text="{Binding Builder.SelectedLayer.SpeedLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="{Binding Builder.SelectedLayer.SpeedMaximum}"
+                          SmallChange="0.05" LargeChange="0.25" Value="{Binding Builder.SelectedLayer.Speed}"
+                          ToolTip.Tip="{Binding Builder.SelectedLayer.SpeedHelp}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.SpeedDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
@@ -330,10 +395,19 @@
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.DensityDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowParticleSpread}">
+                  <TextBlock Text="Spread" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="180" SmallChange="1" LargeChange="15"
+                          Value="{Binding Builder.SelectedLayer.ParticleSpreadDegrees}"
+                          ToolTip.Tip="0° sends particles along the Motion Axis. 180° allows motion in all directions." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ParticleSpreadDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowDirection}">
-                  <TextBlock Text="Direction" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.DirectionChoices}"
-                            SelectedItem="{Binding Builder.SelectedLayer.DirectionChoice}" />
+                  <TextBlock Text="{Binding Builder.SelectedLayer.DirectionLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.DirectionChoices}"
+                            SelectedItem="{Binding Builder.SelectedLayer.DirectionChoice}"
+                            ToolTip.Tip="{Binding Builder.SelectedLayer.DirectionHelp}" />
                 </Grid>
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAxis}">
                   <TextBlock Text="{Binding Builder.SelectedLayer.AxisLabel}" VerticalAlignment="Center" />
@@ -347,9 +421,19 @@
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowLifetime}">
-                  <TextBlock Text="Trail Time" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0.1" Maximum="5" Value="{Binding Builder.SelectedLayer.Lifetime}" />
+                  <TextBlock Text="{Binding Builder.SelectedLayer.LifetimeLabel}" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.LifetimeMinimum}"
+                          Maximum="{Binding Builder.SelectedLayer.LifetimeMaximum}" SmallChange="0.05" LargeChange="0.25"
+                          Value="{Binding Builder.SelectedLayer.Lifetime}" ToolTip.Tip="{Binding Builder.SelectedLayer.LifetimeHelp}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.LifetimeDisplay}"
+                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                </Grid>
+                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowTrailTime}">
+                  <TextBlock Text="Trail Time" VerticalAlignment="Center" />
+                  <Slider Grid.Column="1" Minimum="0" Maximum="5" SmallChange="0.05" LargeChange="0.25"
+                          Value="{Binding Builder.SelectedLayer.TrailSeconds}"
+                          ToolTip.Tip="How long the path fades behind the moving head. Zero turns the trail off." />
+                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.TrailTimeDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
 
@@ -363,6 +447,12 @@
                     </Grid>
                     <TextBlock Text="Changing type preserves compatible settings; review the controls that appear afterward."
                                Margin="115,0,0,2" Opacity="0.6" FontSize="11" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioIntensity}">
+                      <TextBlock Text="Reaction Target" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.ReactionTargetChoices}"
+                                SelectedItem="{Binding Builder.SelectedLayer.ReactionTargetChoice}"
+                                ToolTip.Tip="{Binding Builder.SelectedLayer.ReactToHelp}" />
+                    </Grid>
                     <Grid ColumnDefinitions="115,*">
                       <TextBlock Text="Blend" VerticalAlignment="Center" />
                       <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.BlendChoices}"
@@ -383,13 +473,6 @@
                       <Slider Grid.Column="1" Minimum="0" Maximum="100"
                               Value="{Binding Builder.SelectedLayer.RainbowOffsetPercent}" />
                       <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RainbowOffsetDisplay}"
-                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                    </Grid>
-                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowThickness}">
-                      <TextBlock Text="Thickness" VerticalAlignment="Center" />
-                      <Slider Grid.Column="1" Minimum="0.1" Maximum="100" Value="{Binding Builder.SelectedLayer.ThicknessPercent}"
-                              ToolTip.Tip="Thickness as a percentage of the cube size." />
-                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ThicknessDisplay}"
                                  VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                     </Grid>
                     <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowOffset}">
@@ -413,10 +496,18 @@
                                      ToolTip.Tip="Moves the automatic pulse forward or backward within its cycle." />
                     </Grid>
                     <Grid ColumnDefinitions="150,*" IsVisible="{Binding Builder.SelectedLayer.ShowMotionPhase}">
-                      <TextBlock Text="Drop Pattern Offset (%)" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Builder.SelectedLayer.MotionPhaseLabel}" VerticalAlignment="Center" />
                       <NumericUpDown Grid.Column="1" Minimum="-100" Maximum="100" Increment="5"
                                      Value="{Binding Builder.SelectedLayer.MotionPhasePercent}"
-                                     ToolTip.Tip="Offsets every drop along its repeating path." />
+                                     ToolTip.Tip="{Binding Builder.SelectedLayer.MotionPhaseHelp}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowParticleFade}">
+                      <TextBlock Text="Lifetime Fade" VerticalAlignment="Center" />
+                      <Slider Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                              Value="{Binding Builder.SelectedLayer.ParticleFadePercent}"
+                              ToolTip.Tip="Percentage of brightness lost over the particle's lifetime." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ParticleFadeDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                     </Grid>
                   </StackPanel>
                 </Expander>

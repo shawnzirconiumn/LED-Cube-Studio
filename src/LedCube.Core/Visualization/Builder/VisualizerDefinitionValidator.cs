@@ -43,8 +43,11 @@ public static class VisualizerDefinitionValidator
         }
         if (layer.Source.Band is < 0 or >= SpectrumAnalyzer.BandCount)
             errors.Add($"{prefix} band must be between 0 and {SpectrumAnalyzer.BandCount - 1}.");
+        if (!Enum.IsDefined(layer.Source.BandLayout)) errors.Add($"{prefix} has an unsupported frequency band layout.");
+        if (layer.Source.ThreeBand is < 0 or >= SpectrumAnalyzer.BuilderThreeBandCount)
+            errors.Add($"{prefix} three-band selection must be between 0 and {SpectrumAnalyzer.BuilderThreeBandCount - 1}.");
         if (!InRange(layer.Source.Constant, 0, 1)) errors.Add($"{prefix} constant must be between 0 and 1.");
-        if (!InRange(layer.Source.ReactionStrength, .25, 3)) errors.Add($"{prefix} reaction strength must be between 0.25 and 3.");
+        if (!InRange(layer.Source.ReactionStrength, 0, 3)) errors.Add($"{prefix} reaction strength must be between 0 and 3.");
         if (!InRange(layer.Source.Frequency, 0, 100)) errors.Add($"{prefix} oscillator frequency must be between 0 and 100.");
         if (layer.Spatial.Direction is not (-1 or 1)) errors.Add($"{prefix} direction must be -1 or 1.");
         if (!InRange(layer.Spatial.Offset, 0, 1)) errors.Add($"{prefix} offset must be between 0 and 1.");

@@ -36,7 +36,7 @@ public sealed class VisualizerBuilderRuntimeBehaviorTests
 
         new CustomVisualizerRuntime(Definition(layer)).Render(scene, Snapshot(.25), Frame());
 
-        Assert.Equal((byte)Math.Round(200 * Math.Pow(.25, .65)), scene[0, 0, 0].R);
+        Assert.Equal((byte)Math.Round(200 * .25 / (.25 + .05)), scene[0, 0, 0].R);
     }
 
     [Fact]
@@ -284,8 +284,8 @@ public sealed class VisualizerBuilderRuntimeBehaviorTests
         var high = ControlSourceEvaluator.Evaluate(
             new ControlSourceDefinition { Kind = ControlSourceKind.AudioBand, Band = 7 }, audio, TimeSpan.Zero);
 
-        Assert.Equal(Math.Pow(.1, .65), low, 6);
-        Assert.Equal(Math.Pow(.9, .65), high, 6);
+        Assert.Equal(.5, low, 6);
+        Assert.Equal(.9, high, 6);
     }
 
     [Fact]
@@ -300,9 +300,10 @@ public sealed class VisualizerBuilderRuntimeBehaviorTests
         var strong = ControlSourceEvaluator.Evaluate(
             new ControlSourceDefinition { Kind = ControlSourceKind.OverallLevel, ReactionStrength = 2 }, Snapshot(.1), TimeSpan.Zero);
 
-        Assert.InRange(quiet, .05, .15);
+        Assert.InRange(quiet, .27, .30);
         Assert.InRange(loud, .8, .95);
-        Assert.Equal(weak * 4, strong, 6);
+        Assert.Equal(.5, weak, 6);
+        Assert.Equal(.8, strong, 6);
     }
 
     [Fact]
@@ -322,7 +323,71 @@ public sealed class VisualizerBuilderRuntimeBehaviorTests
         Assert.True(runtime.TryUpdate(Definition(layer)));
         runtime.Render(treble, audio, Frame());
 
-        Assert.True(treble[0, 0, 0].R > bass[0, 0, 0].R * 2);
+        Assert.True(treble[0, 0, 0].R - bass[0, 0, 0].R >= 85);
+    }
+
+    [Theory]
+    [InlineData(ControlSourceKind.OverallLevel, .05)]
+    [InlineData(ControlSourceKind.AudioBand, .10)]
+    public void ContinuousStrengthHasAUnityBaselineAndKeepsHeadroom(ControlSourceKind kind, double reference)
+    {
+        var input = AudioAnalysisSnapshot.Silence with { RawLevel = reference, BuilderSpectrum = [reference] };
+        double[] strengths = [0, .25, 1, 2, 3];
+        var responses = strengths.Select(strength => ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
+            { Kind = kind, ReactionStrength = strength }, input, TimeSpan.Zero)).ToArray();
+
+        double[] expected = [0, .2, .5, 2d / 3, .75];
+        for (var index = 0; index < responses.Length; index++) Assert.Equal(expected[index], responses[index], 6);
+        var strong = new ControlSourceDefinition { Kind = kind, ReactionStrength = 3 };
+        var louder = input with { RawLevel = 4 * reference, BuilderSpectrum = [4 * reference] };
+        Assert.InRange(ControlSourceEvaluator.Evaluate(strong, louder, TimeSpan.Zero), .90, .95);
+    }
+
+    [Theory]
+    [InlineData(ControlSourceKind.OverallLevel)]
+    [InlineData(ControlSourceKind.AudioBand)]
+    [InlineData(ControlSourceKind.BeatTrigger)]
+    public void ZeroStrengthIgnoresMusicAcrossAllBuilderEffects(ControlSourceKind kind)
+    {
+        var audio = Snapshot(.6, [.6, .2, .4, .7, .3, .1, .9, .5], beat: true, beatEnvelope: 1);
+        foreach (var effect in Enum.GetValues<EffectKind>())
+        {
+            var layer = BaseLayer(effect);
+            layer.Source.Kind = kind;
+            layer.Source.ReactionStrength = 0;
+            var runtime = new CustomVisualizerRuntime(Definition(layer));
+            var silentScene = new VoxelScene(8, 8, 8);
+            var activeScene = new VoxelScene(8, 8, 8);
+            runtime.Render(silentScene, AudioAnalysisSnapshot.Silence, Frame());
+            runtime.Render(activeScene, audio, Frame());
+
+            Assert.Equal(LitCoordinates(silentScene), LitCoordinates(activeScene));
+            Assert.Equal(silentScene.GetStatistics(), activeScene.GetStatistics());
+            if (effect is EffectKind.FullVolume or EffectKind.Plane or EffectKind.Pulse ||
+                (effect == EffectKind.Particles && kind == ControlSourceKind.BeatTrigger))
+                Assert.Equal(0, activeScene.CountLitVoxels());
+            else if (effect == EffectKind.SpectrumColumns)
+                Assert.Equal(64, activeScene.CountLitVoxels());
+            else
+                Assert.True(activeScene.CountLitVoxels() > 0, effect.ToString());
+        }
+    }
+
+    [Theory]
+    [InlineData(EffectKind.FullVolume)]
+    [InlineData(EffectKind.Plane)]
+    [InlineData(EffectKind.Wave)]
+    [InlineData(EffectKind.Scanner)]
+    public void BrightnessUsesTheSameLoudnessCalibrationAcrossOldAndNewEffects(EffectKind effect)
+    {
+        var layer = BaseLayer(effect);
+        layer.Source.Kind = ControlSourceKind.OverallLevel;
+        layer.Color.AudioDrivenIntensity = true;
+        var runtime = new CustomVisualizerRuntime(Definition(layer));
+        var scene = new VoxelScene(8, 8, 8);
+        runtime.Render(scene, Snapshot(.05), Frame());
+
+        Assert.Equal((byte)128, scene.GetStatistics().MaxRed);
     }
 
     [Fact]

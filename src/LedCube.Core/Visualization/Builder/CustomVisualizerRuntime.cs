@@ -106,6 +106,18 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
         public abstract void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame);
         protected double Source(AudioAnalysisSnapshot audio, VisualizationFrame frame) =>
             ControlSourceEvaluator.Evaluate(Definition.Source, audio, frame.Elapsed);
+
+        protected double AnimatedGeometrySource(AudioAnalysisSnapshot audio, VisualizationFrame frame)
+        {
+            var input = Source(audio, frame);
+            var source = Definition.Source;
+            const double fullModulationDepth = .25; // Previously the minimum selectable audio strength.
+            // Fade to automatic motion below the existing calibrated range.
+            return source.ReactionStrength < fullModulationDepth &&
+                source.Kind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger
+                ? 1 + (input - 1) * (source.ReactionStrength / fullModulationDepth)
+                : input;
+        }
         protected VoxelColor Color(double position, double source, VisualizationFrame frame,
             double opacity = 1, bool forceSourceIntensity = false) =>
             ColorMapper.Map(Definition.Color, position, source, frame.Capabilities, opacity,
@@ -208,7 +220,7 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
     {
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
-            var source = Source(audio, frame);
+            var source = AnimatedGeometrySource(audio, frame);
             var crossSection = Definition.Spatial.Axis switch
             {
                 Axis.X => scene.Depth * scene.Height,

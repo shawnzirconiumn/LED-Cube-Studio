@@ -160,9 +160,11 @@ public sealed class VisualizerBuilderViewModelTests
 
         layer.Effect = EffectKind.Pulse;
         Assert.True(layer.ShowDecay);
-        Assert.True(layer.ShowThickness);
+        Assert.False(layer.ShowThickness);
         Assert.False(layer.ShowLifetime);
         Assert.False(layer.ShowMotionPhase);
+        viewModel.SelectedMode = BuilderMode.Advanced;
+        Assert.True(layer.ShowThickness);
     }
 
     [Theory]

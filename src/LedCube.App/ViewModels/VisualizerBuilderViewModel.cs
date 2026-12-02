@@ -72,8 +72,7 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     public IReadOnlyList<string> ColorMappingChoices => BuilderLabels.ColorMappingChoices;
     public IReadOnlyList<string> BlendChoices => BuilderLabels.BlendChoices;
     public IReadOnlyList<string> AxisChoices => BuilderLabels.AxisChoices;
-    public IReadOnlyList<string> DirectionChoices => BuilderLabels.DirectionChoices;
-    public IReadOnlyList<string> FrequencyBandChoices => BuilderLabels.FrequencyBandChoices;
+    public IReadOnlyList<string> BandLayoutChoices => BuilderLabels.BandLayoutChoices;
     public RelayCommand NewCommand { get; }
     public RelayCommand AddLayerCommand { get; }
     public RelayCommand RemoveLayerCommand { get; }
@@ -106,7 +105,15 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     public bool IsDirty { get => _isDirty; private set { if (Set(ref _isDirty, value)) OnPropertyChanged(nameof(DocumentTitle)); } }
     public bool HasPendingDiscard => _pendingAction != PendingDocumentAction.None;
     public string DiscardPrompt => "You have unsaved changes. Discard them and continue?";
-    public LayerEditorViewModel? SelectedLayer { get => _selectedLayer; set => Set(ref _selectedLayer, value); }
+    public LayerEditorViewModel? SelectedLayer
+    {
+        get => _selectedLayer;
+        set
+        {
+            value?.SetMode(SelectedMode);
+            Set(ref _selectedLayer, value);
+        }
+    }
     public SavedVisualizerInfo? SelectedSavedVisualizer { get => _selectedSavedVisualizer; set => Set(ref _selectedSavedVisualizer, value); }
     public VisualizerDefinition? SelectedPreset { get => _selectedPreset; set => Set(ref _selectedPreset, value); }
 
@@ -128,6 +135,7 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
         set
         {
             if (!Set(ref _selectedMode, value)) return;
+            SelectedLayer?.SetMode(value);
             OnPropertyChanged(nameof(ShowAdvancedControls));
             OnPropertyChanged(nameof(ShowExpertControls));
         }
@@ -229,6 +237,32 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
                 layer.Spatial.Direction = -1; layer.Spatial.Density = .35;
                 layer.Timing.Speed = .75; layer.Timing.Lifetime = .35;
                 layer.Color.Kind = ColorMappingKind.Gradient; break;
+            case EffectKind.Wave:
+                layer.Wave = new WaveParameters();
+                layer.Timing.Speed = .5;
+                layer.Color.Kind = ColorMappingKind.Gradient;
+                break;
+            case EffectKind.Helix:
+                layer.Helix = new HelixParameters();
+                layer.Timing.Speed = .35;
+                layer.Color.Kind = ColorMappingKind.Gradient;
+                break;
+            case EffectKind.Particles:
+                layer.Particles = new ParticleParameters();
+                layer.Spatial.Density = .2;
+                layer.Timing.Speed = .6;
+                layer.Timing.Decay = .5;
+                layer.Color.Kind = ColorMappingKind.Gradient;
+                break;
+            case EffectKind.Sphere:
+                layer.Sphere = new SphereParameters();
+                layer.Timing.Speed = .45;
+                break;
+            case EffectKind.Scanner:
+                layer.Scanner = new ScannerParameters();
+                layer.Timing.Speed = .7;
+                layer.Color.AudioDrivenIntensity = true;
+                break;
         }
         return layer;
     }
@@ -407,7 +441,7 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public sealed class LayerEditorViewModel : INotifyPropertyChanged
+public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
 {
     private readonly Action _changed;
     private readonly LayerDefinition _definition;
@@ -442,6 +476,21 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
             if (_definition.Effect == value) return;
             var suffix = _nameIsAutomatic ? AutomaticNameSuffix(_definition.Name) : string.Empty;
             _definition.Effect = value;
+            // Converting an effect can narrow the valid range of shared fields.
+            var minimumThickness = ThicknessMinimumPercent / 100;
+            if (_definition.Spatial.Thickness < minimumThickness)
+            {
+                _definition.Spatial.Thickness = minimumThickness;
+                OnPropertyChanged(nameof(Thickness));
+                OnPropertyChanged(nameof(ThicknessPercent));
+                OnPropertyChanged(nameof(ThicknessDisplay));
+            }
+            if (IsNewEffect && Math.Abs(Phase) > 1)
+            {
+                _definition.Timing.Phase %= 1;
+                OnPropertyChanged(nameof(Phase));
+                OnPropertyChanged(nameof(MotionPhasePercent));
+            }
             if (_nameIsAutomatic)
             {
                 _definition.Name = BuilderLabels.Effect(value) + suffix;
@@ -454,34 +503,130 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
     }
     public ControlSourceKind SourceKind { get => _definition.Source.Kind; set { Set(_definition.Source.Kind, value, v => _definition.Source.Kind = v); NotifyPresentation(); } }
     public double Constant { get => _definition.Source.Constant; set => Set(_definition.Source.Constant, value, v => _definition.Source.Constant = v); }
+    public FrequencyBandLayout BandLayout
+    {
+        get => _definition.Source.BandLayout;
+        set
+        {
+            if (!Set(_definition.Source.BandLayout, value, v => _definition.Source.BandLayout = v)) return;
+            OnPropertyChanged(nameof(BandLayoutChoice));
+            OnPropertyChanged(nameof(FrequencyBandChoices));
+            OnPropertyChanged(nameof(FrequencyBandChoice));
+            OnPropertyChanged(nameof(Summary));
+        }
+    }
     public int Band
     {
         get => _definition.Source.Band;
         set
         {
-            var clamped = Math.Clamp(value, 0, BuilderLabels.FrequencyBandChoices.Count - 1);
-            Set(_definition.Source.Band, clamped, v => _definition.Source.Band = v);
+            var clamped = Math.Clamp(value, 0, BuilderLabels.EightBandChoices.Count - 1);
+            if (!Set(_definition.Source.Band, clamped, v => _definition.Source.Band = v)) return;
             OnPropertyChanged(nameof(FrequencyBandChoice));
             OnPropertyChanged(nameof(Summary));
         }
     }
-    public double Frequency { get => _definition.Source.Frequency; set { Set(_definition.Source.Frequency, value, v => _definition.Source.Frequency = v); OnPropertyChanged(nameof(AutoPulseDisplay)); } }
+    public int ThreeBand
+    {
+        get => _definition.Source.ThreeBand;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, BuilderLabels.ThreeBandChoices.Count - 1);
+            if (!Set(_definition.Source.ThreeBand, clamped, v => _definition.Source.ThreeBand = v)) return;
+            OnPropertyChanged(nameof(FrequencyBandChoice));
+            OnPropertyChanged(nameof(Summary));
+        }
+    }
+    public double Frequency
+    {
+        get => _definition.Source.Frequency;
+        set
+        {
+            if (!Set(_definition.Source.Frequency, value, v => _definition.Source.Frequency = v)) return;
+            OnPropertyChanged(nameof(AutoPulseDisplay));
+            OnPropertyChanged(nameof(FrequencyMaximum));
+        }
+    }
     public double ReactionStrength { get => _definition.Source.ReactionStrength; set { Set(_definition.Source.ReactionStrength, value, v => _definition.Source.ReactionStrength = v); OnPropertyChanged(nameof(ReactionStrengthPercent)); OnPropertyChanged(nameof(ReactionStrengthDisplay)); } }
     public double SourcePhase { get => _definition.Source.Phase; set => Set(_definition.Source.Phase, value, v => _definition.Source.Phase = v); }
     public Axis Axis { get => _definition.Spatial.Axis; set => Set(_definition.Spatial.Axis, value, v => _definition.Spatial.Axis = v); }
-    public int Direction { get => _definition.Spatial.Direction; set => Set(_definition.Spatial.Direction, value, v => _definition.Spatial.Direction = v); }
+    public int Direction
+    {
+        get => _definition.Spatial.Direction;
+        set
+        {
+            if (Set(_definition.Spatial.Direction, value, v => _definition.Spatial.Direction = v))
+                OnPropertyChanged(nameof(DirectionChoice));
+        }
+    }
     public double Offset { get => _definition.Spatial.Offset; set { Set(_definition.Spatial.Offset, value, v => _definition.Spatial.Offset = v); OnPropertyChanged(nameof(OffsetPercent)); OnPropertyChanged(nameof(OffsetDisplay)); } }
     public double Thickness { get => _definition.Spatial.Thickness; set { Set(_definition.Spatial.Thickness, value, v => _definition.Spatial.Thickness = v); OnPropertyChanged(nameof(ThicknessPercent)); OnPropertyChanged(nameof(ThicknessDisplay)); } }
     public double Density { get => _definition.Spatial.Density; set { Set(_definition.Spatial.Density, value, v => _definition.Spatial.Density = v); OnPropertyChanged(nameof(DensityPercent)); OnPropertyChanged(nameof(DensityDisplay)); } }
-    public double Speed { get => _definition.Timing.Speed; set { Set(_definition.Timing.Speed, value, v => _definition.Timing.Speed = v); OnPropertyChanged(nameof(SpeedDisplay)); } }
-    public double Phase { get => _definition.Timing.Phase; set => Set(_definition.Timing.Phase, value, v => _definition.Timing.Phase = v); }
-    public double Decay { get => _definition.Timing.Decay; set { Set(_definition.Timing.Decay, value, v => _definition.Timing.Decay = v); OnPropertyChanged(nameof(FadeSeconds)); OnPropertyChanged(nameof(FadeTimeDisplay)); } }
-    public double Lifetime { get => _definition.Timing.Lifetime; set { Set(_definition.Timing.Lifetime, value, v => _definition.Timing.Lifetime = v); OnPropertyChanged(nameof(LifetimeDisplay)); } }
+    public double Speed
+    {
+        get => _definition.Timing.Speed;
+        set
+        {
+            if (!Set(_definition.Timing.Speed, value, v => _definition.Timing.Speed = v)) return;
+            OnPropertyChanged(nameof(SpeedDisplay));
+            OnPropertyChanged(nameof(SpeedMaximum));
+        }
+    }
+    public double Phase
+    {
+        get => _definition.Timing.Phase;
+        set
+        {
+            if (Set(_definition.Timing.Phase, value, v => _definition.Timing.Phase = v))
+                OnPropertyChanged(nameof(MotionPhasePercent));
+        }
+    }
+    public double Decay
+    {
+        get => _definition.Timing.Decay;
+        set
+        {
+            if (!Set(_definition.Timing.Decay, value, v => _definition.Timing.Decay = v)) return;
+            OnPropertyChanged(nameof(FadeSeconds));
+            OnPropertyChanged(nameof(FadeTimeDisplay));
+            OnPropertyChanged(nameof(ParticleFadePercent));
+            OnPropertyChanged(nameof(ParticleFadeDisplay));
+        }
+    }
+    public double Lifetime
+    {
+        get => _definition.Timing.Lifetime;
+        set
+        {
+            if (!Set(_definition.Timing.Lifetime, value, v => _definition.Timing.Lifetime = v)) return;
+            OnPropertyChanged(nameof(LifetimeDisplay));
+            OnPropertyChanged(nameof(LifetimeMinimum));
+            OnPropertyChanged(nameof(LifetimeMaximum));
+        }
+    }
     public ColorMappingKind ColorMapping { get => _definition.Color.Kind; set { Set(_definition.Color.Kind, value, v => _definition.Color.Kind = v); NotifyPresentation(); } }
-    public bool AudioDrivenIntensity { get => _definition.Color.AudioDrivenIntensity; set => Set(_definition.Color.AudioDrivenIntensity, value, v => _definition.Color.AudioDrivenIntensity = v); }
+    public bool AudioDrivenIntensity
+    {
+        get => _definition.Color.AudioDrivenIntensity;
+        set
+        {
+            if (Set(_definition.Color.AudioDrivenIntensity, value, v => _definition.Color.AudioDrivenIntensity = v))
+                NotifyPresentation();
+        }
+    }
     public double Brightness { get => _definition.Color.Brightness; set { Set(_definition.Color.Brightness, value, v => _definition.Color.Brightness = v); OnPropertyChanged(nameof(IntensityPercent)); OnPropertyChanged(nameof(IntensityDisplay)); } }
     public double RainbowOffset { get => _definition.Color.CycleOffset; set { Set(_definition.Color.CycleOffset, value, v => _definition.Color.CycleOffset = v); OnPropertyChanged(nameof(RainbowOffsetPercent)); OnPropertyChanged(nameof(RainbowOffsetDisplay)); } }
-    public double RainbowSpeed { get => _definition.Color.CycleSpeed; set { Set(_definition.Color.CycleSpeed, value, v => _definition.Color.CycleSpeed = v); OnPropertyChanged(nameof(RainbowSpeedDisplay)); } }
+    public double RainbowSpeed
+    {
+        get => _definition.Color.CycleSpeed;
+        set
+        {
+            if (!Set(_definition.Color.CycleSpeed, value, v => _definition.Color.CycleSpeed = v)) return;
+            OnPropertyChanged(nameof(RainbowSpeedDisplay));
+            OnPropertyChanged(nameof(RainbowSpeedMinimum));
+            OnPropertyChanged(nameof(RainbowSpeedMaximum));
+        }
+    }
     public BlendMode Blend { get => _definition.Blend; set { Set(_definition.Blend, value, v => _definition.Blend = v); OnPropertyChanged(nameof(BlendHelp)); } }
 
     public string EffectChoice { get => BuilderLabels.Effect(Effect); set => Effect = BuilderLabels.ParseEffect(value); }
@@ -489,10 +634,47 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
     public string ColorMappingChoice { get => BuilderLabels.ColorMapping(ColorMapping); set => ColorMapping = BuilderLabels.ParseColorMapping(value); }
     public string BlendChoice { get => BuilderLabels.Blend(Blend); set => Blend = BuilderLabels.ParseBlend(value); }
     public string AxisChoice { get => BuilderLabels.Axis(Axis); set => Axis = BuilderLabels.ParseAxis(value); }
-    public string DirectionChoice { get => BuilderLabels.Direction(Direction); set => Direction = BuilderLabels.ParseDirection(value); }
-    public string FrequencyBandChoice { get => BuilderLabels.FrequencyBand(Band); set => Band = BuilderLabels.ParseFrequencyBand(value); }
+    public string DirectionChoice
+    {
+        get => DirectionChoices[Direction < 0 ? 1 : 0];
+        set
+        {
+            if (value == DirectionChoices[0]) Direction = 1;
+            else if (value == DirectionChoices[1]) Direction = -1;
+        }
+    }
+    public string BandLayoutChoice
+    {
+        get => BandLayout == FrequencyBandLayout.ThreeBands ? "3 Bands" : "8 Bands";
+        set
+        {
+            if (value == "3 Bands") BandLayout = FrequencyBandLayout.ThreeBands;
+            else if (value == "8 Bands") BandLayout = FrequencyBandLayout.EightBands;
+        }
+    }
+    public IReadOnlyList<string> FrequencyBandChoices => BandLayout == FrequencyBandLayout.ThreeBands
+        ? BuilderLabels.ThreeBandChoices : BuilderLabels.EightBandChoices;
+    public string FrequencyBandChoice
+    {
+        get
+        {
+            var index = BandLayout == FrequencyBandLayout.ThreeBands ? ThreeBand : Band;
+            return FrequencyBandChoices[Math.Clamp(index, 0, FrequencyBandChoices.Count - 1)];
+        }
+        set
+        {
+            var choices = FrequencyBandChoices;
+            for (var index = 0; index < choices.Count; index++)
+            {
+                if (choices[index] != value) continue;
+                if (BandLayout == FrequencyBandLayout.ThreeBands) ThreeBand = index;
+                else Band = index;
+                return;
+            }
+        }
+    }
     public string Summary => SourceKind == ControlSourceKind.AudioBand
-        ? $"{BuilderLabels.Effect(Effect)} — Frequency Band ({BuilderLabels.FrequencyBandShort(Band)})"
+        ? $"{BuilderLabels.Effect(Effect)} — Frequency Band ({BuilderLabels.FrequencyBandShort(FrequencyBandChoice)})"
         : $"{BuilderLabels.Effect(Effect)} — {BuilderLabels.Source(SourceKind)}";
     public string EffectHelp => Effect switch
     {
@@ -500,32 +682,67 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
         EffectKind.Plane => "Draws a flat sheet that can travel through the cube.",
         EffectKind.SpectrumColumns => "Draws the eight analyzed frequency bands as columns.",
         EffectKind.Pulse => "Draws an expanding shell whose size follows the selected input.",
-        _ => "Draws falling points with an optional fading trail."
+        EffectKind.Rain => "Draws falling points with an optional fading trail.",
+        EffectKind.Wave => "Moves a sine wave through the cube.",
+        EffectKind.Helix => "Rotates a coil around the selected axis.",
+        EffectKind.Particles => "Moves points in a range of directions or launches bursts with Beat.",
+        EffectKind.Sphere => "Expands and contracts a centered shell.",
+        EffectKind.Scanner => "Sweeps a plane back and forth with an optional fading trail.",
+        _ => string.Empty
     };
     public string ReactToLabel => "React To";
     public string AxisLabel => Effect switch
     {
         EffectKind.FullVolume => "Gradient Direction",
         EffectKind.SpectrumColumns => "Growth Direction",
+        EffectKind.Helix => "Helix Axis",
+        EffectKind.Particles => "Motion Axis",
+        EffectKind.Sphere => "Color Axis",
         _ => "Travel Axis"
     };
-    public string SpeedLabel => Effect == EffectKind.Rain ? "Fall Speed" : "Travel Speed";
-    public string SpeedHelp => "Cube lengths traveled per second.";
+    public string SpeedLabel => Effect switch
+    {
+        EffectKind.Rain => "Fall Speed",
+        EffectKind.Helix => "Rotation Speed",
+        EffectKind.Particles => "Particle Speed",
+        EffectKind.Sphere => "Expansion Speed",
+        EffectKind.Scanner => "Sweep Speed",
+        _ => "Travel Speed"
+    };
+    public string SpeedHelp => Effect switch
+    {
+        EffectKind.Helix => "Rotations per second.",
+        EffectKind.Sphere => "Expansion and contraction cycles per second.",
+        EffectKind.Particles => "Particle travel in normalized cube lengths per second.",
+        _ => "Cube lengths traveled per second."
+    };
     public string ReactToHelp
     {
         get
         {
+            if (!ReactsToSource)
+                return SourceKind == ControlSourceKind.Constant
+                    ? "The sweep keeps a steady brightness."
+                    : "The sweep keeps a steady brightness. Set Reaction Target to Brightness in Advanced to use this input.";
+
             var effectHelp = Effect switch
             {
                 EffectKind.SpectrumColumns => "The eight frequency bands drive column heights. The selected input scales those heights together.",
                 EffectKind.Pulse => "The selected input controls pulse size.",
                 EffectKind.Rain => "The selected input controls how many drops appear.",
+                EffectKind.Wave when !AudioDrivenIntensity => "The selected input controls wave amplitude.",
+                EffectKind.Helix when !AudioDrivenIntensity => "The selected input controls helix radius.",
+                EffectKind.Sphere when !AudioDrivenIntensity => "The selected input controls shell radius.",
+                EffectKind.Particles when SourceKind == ControlSourceKind.BeatTrigger => "Detected beats launch particle bursts from the center.",
+                EffectKind.Particles => "The selected input controls how many particles appear.",
                 _ => "The selected input controls brightness."
             };
+            if (Effect == EffectKind.Particles && SourceKind == ControlSourceKind.BeatTrigger) return effectHelp;
             var sourceHelp = SourceKind switch
             {
                 ControlSourceKind.OverallLevel => "Music Loudness follows the overall audio level.",
                 ControlSourceKind.AudioBand => "Frequency Band follows the selected frequency range.",
+                ControlSourceKind.BeatTrigger when IsNewEffect => "Beat continuously modulates this effect with the beat level.",
                 ControlSourceKind.BeatTrigger => "Beat follows detected beats and their fade.",
                 ControlSourceKind.Oscillator => "Automatic Pulse cycles at the selected rate, even in silence.",
                 _ => "Constant supplies a steady, full-strength input."
@@ -533,11 +750,29 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
             return $"{effectHelp} {sourceHelp}";
         }
     }
-    public string ReactionStrengthHelp => Effect switch
+    public string ReactionStrengthHelp => $"{ReactionStrengthEffectHelp} {ReactionStrengthRangeHelp}";
+
+    private string ReactionStrengthRangeHelp => Effect switch
+    {
+        EffectKind.Particles when SourceKind == ControlSourceKind.BeatTrigger => "0% disables bursts. 100% is the baseline.",
+        EffectKind.SpectrumColumns => "0% keeps the columns at their base height. 100% is the baseline.",
+        EffectKind.Pulse => "0% stops audio-driven pulses. 100% is the baseline.",
+        EffectKind.Rain or EffectKind.Particles => "0% keeps the configured density. At 100%, audio fully controls the density.",
+        EffectKind.Wave or EffectKind.Helix or EffectKind.Sphere when !AudioDrivenIntensity =>
+            "0% keeps the shape unmodulated. At 100%, audio fully controls the shape response.",
+        _ => "0% turns off audio-driven brightness. 100% is the baseline."
+    };
+
+    private string ReactionStrengthEffectHelp => Effect switch
     {
         EffectKind.SpectrumColumns => "Adjusts how strongly the selected input scales all column heights.",
         EffectKind.Pulse => "Adjusts how large the pulse grows in response to the selected input.",
         EffectKind.Rain => "Adjusts how many drops the selected input spawns.",
+        EffectKind.Wave when !AudioDrivenIntensity => "Adjusts how strongly the selected input changes wave amplitude.",
+        EffectKind.Helix when !AudioDrivenIntensity => "Adjusts how strongly the selected input changes helix radius.",
+        EffectKind.Sphere when !AudioDrivenIntensity => "Adjusts how strongly the selected input changes shell radius.",
+        EffectKind.Particles when SourceKind == ControlSourceKind.BeatTrigger => "Adjusts how many particles each beat launches.",
+        EffectKind.Particles => "Adjusts how many particles the selected input produces.",
         _ => "Adjusts how strongly the selected input changes brightness."
     };
     public string BlendHelp => Blend switch
@@ -548,45 +783,51 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
     };
 
     public bool ShowAudioBand => SourceKind == ControlSourceKind.AudioBand;
-    public bool ShowOscillatorFrequency => SourceKind == ControlSourceKind.Oscillator;
+    public bool ShowOscillatorFrequency => ReactsToSource && SourceKind == ControlSourceKind.Oscillator;
     public bool ShowConstant => false;
-    public bool ShowReactionStrength => SourceKind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger;
-    public bool ShowSpeed => Effect is EffectKind.Plane or EffectKind.Rain;
-    public bool ShowDirection => Effect is EffectKind.Plane or EffectKind.SpectrumColumns or EffectKind.Rain;
+    public bool ShowReactionStrength => ReactsToSource &&
+        SourceKind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger;
+    public bool ShowSpeed => IsNewEffect || Effect is EffectKind.Plane or EffectKind.Rain;
+    public bool ShowDirection => Effect is EffectKind.Plane or EffectKind.SpectrumColumns or EffectKind.Rain ||
+                                 IsNewEffect && ShowAdvanced;
     public bool ShowAxis => Effect is EffectKind.Plane or EffectKind.SpectrumColumns or EffectKind.Rain ||
-                            Effect == EffectKind.FullVolume && ColorMapping != ColorMappingKind.Fixed;
+                            Effect == EffectKind.FullVolume && ColorMapping != ColorMappingKind.Fixed ||
+                            IsNewEffect && ShowAdvanced && (Effect != EffectKind.Sphere || ColorMapping != ColorMappingKind.Fixed);
     public bool ShowOffset => Effect == EffectKind.Plane;
-    public bool ShowThickness => Effect is EffectKind.Plane or EffectKind.Pulse;
-    public bool ShowDensity => Effect == EffectKind.Rain;
+    public bool ShowThickness => Effect is EffectKind.Sphere or EffectKind.Scanner ||
+                                 ShowAdvanced && Effect is EffectKind.Plane or EffectKind.Pulse;
+    public bool ShowDensity => Effect is EffectKind.Rain or EffectKind.Particles;
     public bool ShowDecay => Effect == EffectKind.Pulse;
-    public bool ShowLifetime => Effect == EffectKind.Rain;
+    public bool ShowLifetime => Effect == EffectKind.Rain || (Effect == EffectKind.Particles && ShowAdvanced);
     public bool ShowPrimaryColor => ColorMapping != ColorMappingKind.Rainbow;
     public bool ShowSecondaryColor => ColorMapping == ColorMappingKind.Gradient;
     public bool ShowRainbowControls => ColorMapping == ColorMappingKind.Rainbow;
-    public bool ShowAudioIntensity => false;
-    public bool ShowSourcePhase => SourceKind == ControlSourceKind.Oscillator;
-    public bool ShowMotionPhase => Effect == EffectKind.Rain;
-    public bool ShowExpertParameters => ShowSourcePhase || ShowMotionPhase;
+    public bool ShowAudioIntensity => ShowAdvanced && SourceKind != ControlSourceKind.Constant &&
+        Effect is EffectKind.Wave or EffectKind.Helix or EffectKind.Sphere or EffectKind.Scanner;
+    public bool ShowSourcePhase => ShowOscillatorFrequency;
+    public bool ShowMotionPhase => Effect == EffectKind.Rain ||
+        (IsNewEffect && (Effect != EffectKind.Particles || SourceKind != ControlSourceKind.BeatTrigger));
+    public bool ShowExpertParameters => ShowSourcePhase || ShowMotionPhase || ShowParticleFade;
 
     public double IntensityPercent { get => Brightness * 100; set => Brightness = Math.Clamp(value, 0, 100) / 100; }
-    public double ReactionStrengthPercent { get => ReactionStrength * 100; set => ReactionStrength = Math.Clamp(value, 25, 300) / 100; }
+    public double ReactionStrengthPercent { get => ReactionStrength * 100; set => ReactionStrength = Math.Clamp(value, 0, 300) / 100; }
     public double ConstantPercent { get => Constant * 100; set => Constant = Math.Clamp(value, 0, 100) / 100; }
     public double OffsetPercent { get => Offset * 100; set => Offset = Math.Clamp(value, 0, 100) / 100; }
-    public double ThicknessPercent { get => Thickness * 100; set => Thickness = Math.Clamp(value, .1, 100) / 100; }
+    public double ThicknessPercent { get => Thickness * 100; set => Thickness = Math.Clamp(value, ThicknessMinimumPercent, 100) / 100; }
     public double DensityPercent { get => Density * 100; set => Density = Math.Clamp(value, 0, 100) / 100; }
     public double FadeSeconds { get => Decay * 2; set => Decay = Math.Clamp(value, 0, 2) / 2; }
     public double SourcePhasePercent { get => SourcePhase * 100; set => SourcePhase = value / 100; }
-    public double MotionPhasePercent { get => Phase * 100; set => Phase = value / 100; }
+    public double MotionPhasePercent { get => Phase * 100; set => Phase = (IsNewEffect ? Math.Clamp(value, -100, 100) : value) / 100; }
     public double RainbowOffsetPercent { get => RainbowOffset * 100; set => RainbowOffset = Math.Clamp(value, 0, 100) / 100; }
 
     public string IntensityDisplay => $"{IntensityPercent:0}%";
     public string ReactionStrengthDisplay => $"{ReactionStrengthPercent:0}%";
-    public string SpeedDisplay => $"{Speed:0.0#} cube/s";
+    public string SpeedDisplay => $"{Speed:0.0#} {SpeedUnits}";
     public string FadeTimeDisplay => $"{FadeSeconds:0.0} s";
-    public string LifetimeDisplay => $"{Lifetime:0.0} s";
+    public string LifetimeDisplay => $"{Lifetime:0.0##} s";
     public string DensityDisplay => $"{DensityPercent:0}%";
     public string OffsetDisplay => $"{OffsetPercent:0}%";
-    public string ThicknessDisplay => $"{ThicknessPercent:0}%";
+    public string ThicknessDisplay => $"{ThicknessPercent:0.#}%";
     public string AutoPulseDisplay => $"{Frequency:0.0} Hz";
     public string RainbowOffsetDisplay => $"{RainbowOffsetPercent:0}%";
     public string RainbowSpeedDisplay => $"{RainbowSpeed:0.0#} cycle/s";
@@ -663,21 +904,24 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
 
     private void NotifyPresentation()
     {
+        NotifyEffectControls();
+        NotifyModeControls();
         foreach (var property in new[]
         {
             nameof(EffectChoice), nameof(SourceChoice), nameof(ColorMappingChoice), nameof(Summary), nameof(EffectHelp), nameof(ReactToLabel),
             nameof(ReactToHelp), nameof(ReactionStrengthHelp), nameof(AxisLabel), nameof(SpeedLabel), nameof(SpeedHelp),
             nameof(ShowAudioBand), nameof(ShowOscillatorFrequency), nameof(ShowConstant), nameof(ShowReactionStrength), nameof(ShowSpeed),
-            nameof(ShowDirection), nameof(ShowAxis), nameof(ShowOffset), nameof(ShowThickness), nameof(ShowDensity), nameof(ShowDecay),
-            nameof(ShowLifetime), nameof(ShowPrimaryColor), nameof(ShowSecondaryColor), nameof(ShowRainbowControls), nameof(ShowAudioIntensity), nameof(ShowSourcePhase),
+            nameof(ShowOffset), nameof(ShowDensity), nameof(ShowDecay), nameof(ShowPrimaryColor), nameof(ShowSecondaryColor),
+            nameof(ShowRainbowControls), nameof(ShowSourcePhase),
             nameof(ShowMotionPhase), nameof(ShowExpertParameters)
         }) OnPropertyChanged(property);
     }
 
-    private void Set<T>(T oldValue, T value, Action<T> assign, [CallerMemberName] string? name = null)
+    private bool Set<T>(T oldValue, T value, Action<T> assign, [CallerMemberName] string? name = null)
     {
-        if (EqualityComparer<T>.Default.Equals(oldValue, value)) return;
+        if (EqualityComparer<T>.Default.Equals(oldValue, value)) return false;
         assign(value); OnPropertyChanged(name); _changed();
+        return true;
     }
 
     private bool SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
@@ -709,13 +953,18 @@ public sealed class LayerEditorViewModel : INotifyPropertyChanged
 
 internal static class BuilderLabels
 {
-    public static IReadOnlyList<string> EffectChoices { get; } = ["Volume", "Plane", "Spectrum Columns", "Pulse", "Rain"];
+    public static IReadOnlyList<string> EffectChoices { get; } = Enum.GetValues<EffectKind>().Select(Effect).ToArray();
     public static IReadOnlyList<string> SourceChoices { get; } = ["Constant", "Music Loudness", "Frequency Band", "Beat", "Automatic Pulse"];
     public static IReadOnlyList<string> ColorMappingChoices { get; } = ["Solid", "Gradient", "Rainbow"];
     public static IReadOnlyList<string> BlendChoices { get; } = ["Brightest Wins", "Add Light", "Overwrite"];
     public static IReadOnlyList<string> AxisChoices { get; } = ["Left ↔ Right (X)", "Front ↔ Back (Y)", "Bottom ↔ Top (Z)"];
     public static IReadOnlyList<string> DirectionChoices { get; } = ["Forward / Up", "Reverse / Down"];
-    public static IReadOnlyList<string> FrequencyBandChoices { get; } =
+    public static IReadOnlyList<string> BandLayoutChoices { get; } = ["3 Bands", "8 Bands"];
+    public static IReadOnlyList<string> ThreeBandChoices { get; } =
+    [
+        "Bass (50–200 Hz)", "Midrange (200 Hz–3.2 kHz)", "Treble (3.2–12.8 kHz)"
+    ];
+    public static IReadOnlyList<string> EightBandChoices { get; } =
     [
         "Sub Bass (50–100 Hz)", "Bass (100–200 Hz)", "Low Mids (200–400 Hz)", "Mids (400–800 Hz)",
         "Upper Mids (800 Hz–1.6 kHz)", "Presence (1.6–3.2 kHz)", "Brilliance (3.2–6.4 kHz)", "Air (6.4–12.8 kHz)"
@@ -743,18 +992,8 @@ internal static class BuilderLabels
     public static string Axis(Axis value) => AxisChoices[(int)value];
     public static Axis ParseAxis(string value) => value.StartsWith("Left", StringComparison.Ordinal) ? LedCube.Core.Visualization.Builder.Axis.X
         : value.StartsWith("Front", StringComparison.Ordinal) ? LedCube.Core.Visualization.Builder.Axis.Y : LedCube.Core.Visualization.Builder.Axis.Z;
-    public static string Direction(int value) => value < 0 ? "Reverse / Down" : "Forward / Up";
-    public static int ParseDirection(string value) => value.StartsWith("Reverse", StringComparison.Ordinal) ? -1 : 1;
-    public static string FrequencyBand(int value) => FrequencyBandChoices[Math.Clamp(value, 0, FrequencyBandChoices.Count - 1)];
-    public static int ParseFrequencyBand(string value)
+    public static string FrequencyBandShort(string label)
     {
-        for (var index = 0; index < FrequencyBandChoices.Count; index++)
-            if (FrequencyBandChoices[index] == value) return index;
-        return 0;
-    }
-    public static string FrequencyBandShort(int value)
-    {
-        var label = FrequencyBand(Math.Clamp(value, 0, FrequencyBandChoices.Count - 1));
         var range = label.IndexOf(" (", StringComparison.Ordinal);
         return range < 0 ? label : label[..range];
     }

@@ -9,6 +9,42 @@ namespace LedCube.Tests;
 
 public sealed class VisualizerBuilderTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ExistingDefinitionsKeepTheirEightBandSelection(int version)
+    {
+        var definition = VisualizerDefinitionSerializer.Deserialize($$"""
+            { "schemaVersion": {{version}}, "layers": [{ "source": { "kind": "audioBand", "band": 7 } }] }
+            """);
+        var source = Assert.Single(definition.Layers).Source;
+
+        Assert.Equal(2, definition.SchemaVersion);
+        Assert.Equal(FrequencyBandLayout.EightBands, source.BandLayout);
+        Assert.Equal(7, source.Band);
+        Assert.Equal(0, source.ThreeBand);
+        Assert.DoesNotContain("bandLayout", VisualizerDefinitionSerializer.Serialize(definition), StringComparison.Ordinal);
+        Assert.True(VisualizerDefinitionValidator.Validate(definition).IsValid);
+    }
+
+    [Fact]
+    public void LayoutSelectsItsOwnAnalyzerSignalWithoutChangingCalibration()
+    {
+        var audio = AudioAnalysisSnapshot.Silence with
+        {
+            BuilderSpectrum = [.02, .03, 0, 0, 0, 0, 0, .04],
+            BuilderThreeBandSpectrum = [.08, .1, .2]
+        };
+        var source = new ControlSourceDefinition { Kind = ControlSourceKind.AudioBand, Band = 7, ThreeBand = 1 };
+
+        var eight = ControlSourceEvaluator.Evaluate(source, audio, TimeSpan.Zero);
+        source.BandLayout = FrequencyBandLayout.ThreeBands;
+        Assert.Equal(.5, ControlSourceEvaluator.Evaluate(source, audio, TimeSpan.Zero), 6);
+        source.BandLayout = FrequencyBandLayout.EightBands;
+        Assert.Equal(.04 / .14, eight, 6);
+        Assert.Equal(eight, ControlSourceEvaluator.Evaluate(source, audio, TimeSpan.Zero));
+    }
+
     [Fact]
     public void DefinitionJsonRoundTripsAndIgnoresUnknownOptionalFields()
     {
@@ -237,9 +273,9 @@ public sealed class VisualizerBuilderTests
 
         Assert.Equal(1, ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
             { Kind = ControlSourceKind.Constant, Constant = .25 }, audio, TimeSpan.Zero), 6);
-        Assert.Equal(Math.Pow(.4, .65), ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
+        Assert.Equal(.4 / (.4 + .05), ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
             { Kind = ControlSourceKind.OverallLevel }, audio, TimeSpan.Zero), 6);
-        Assert.Equal(Math.Pow(.7, .65), ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
+        Assert.Equal(.7 / (.7 + .10), ControlSourceEvaluator.Evaluate(new ControlSourceDefinition
             { Kind = ControlSourceKind.AudioBand, Band = 1 }, audio, TimeSpan.Zero), 6);
         var shapedBeat = Math.Pow(.8, .65);
         Assert.Equal(shapedBeat / (1 + shapedBeat), ControlSourceEvaluator.Evaluate(new ControlSourceDefinition

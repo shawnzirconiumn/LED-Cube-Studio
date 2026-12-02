@@ -12,7 +12,7 @@ public sealed partial class CustomVisualizerRuntime
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
             var target = new OrientedScene(scene, Definition.Spatial.Axis);
-            var input = Source(audio, frame);
+            var input = Definition.Color.AudioDrivenIntensity ? Source(audio, frame) : AnimatedGeometrySource(audio, frame);
             var amplitude = _parameters.Amplitude * (Definition.Color.AudioDrivenIntensity ? 1 : input);
             var travel = Definition.Spatial.Direction * Definition.Timing.Speed * frame.Elapsed.TotalSeconds;
             var phase = Wrap(Definition.Timing.Phase - travel / _parameters.Wavelength);
@@ -36,7 +36,7 @@ public sealed partial class CustomVisualizerRuntime
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
             var target = new OrientedScene(scene, Definition.Spatial.Axis);
-            var input = Source(audio, frame);
+            var input = Definition.Color.AudioDrivenIntensity ? Source(audio, frame) : AnimatedGeometrySource(audio, frame);
             var radius = _parameters.Radius * (Math.Min(target.FirstSize, target.SecondSize) - 1);
             if (!Definition.Color.AudioDrivenIntensity) radius *= input;
             var phase = Wrap(Definition.Timing.Phase +
@@ -67,7 +67,7 @@ public sealed partial class CustomVisualizerRuntime
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
             var target = new OrientedScene(scene, Definition.Spatial.Axis);
-            var input = Source(audio, frame);
+            var input = Definition.Color.AudioDrivenIntensity ? Source(audio, frame) : AnimatedGeometrySource(audio, frame);
             var phase = Wrap(Definition.Timing.Phase +
                 Definition.Spatial.Direction * Definition.Timing.Speed * frame.Elapsed.TotalSeconds);
             var radius = Math.Clamp(_parameters.Radius + _parameters.Expansion * Math.Sin(Math.Tau * phase), 0, .5);

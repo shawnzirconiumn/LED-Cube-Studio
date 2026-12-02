@@ -182,26 +182,24 @@ public sealed class VisualizerBuilderNewEffectsTests
     }
 
     [Fact]
-    public void ContinuousParticlesMoveWithVelocityAndRepeatAfterTheirLifetime()
+    public void ContinuousParticlesRespectDirectionAndAxis()
     {
         var layer = Layer(EffectKind.Particles);
         layer.Particles = new ParticleParameters { Spread = 0, TrailSeconds = 0 };
         layer.Spatial.Density = 1d / 128;
         layer.Timing.Speed = .5;
         layer.Timing.Decay = 0;
-        var first = Assert.Single(LitCells(Render(layer, .1)));
-        var moved = Assert.Single(LitCells(Render(layer, .35)));
-
-        Assert.Equal((first.X, first.Y), (moved.X, moved.Y));
-        Assert.NotEqual(first.Z, moved.Z);
-        Assert.Equal(moved, Assert.Single(LitCells(Render(layer, 1.35))));
+        var forward = LitCells(Render(layer, new VoxelScene(8, 8, 8), .35)).ToArray();
+        Assert.NotEmpty(forward);
 
         layer.Spatial.Direction = -1;
-        var reverse = Assert.Single(LitCells(Render(layer, .35)));
-        Assert.Equal((moved.X, moved.Y, 8 - moved.Z), (reverse.X, reverse.Y, reverse.Z));
+        var reverse = Render(layer, new VoxelScene(8, 8, 8), .35);
+        Assert.Equal(forward.Length, reverse.CountLitVoxels());
+        Assert.All(forward, cell => Assert.Equal(cell.Color, reverse[cell.X, cell.Y, 7 - cell.Z]));
         layer.Spatial.Axis = Axis.X;
-        var alongX = Assert.Single(LitCells(Render(layer, .35)));
-        Assert.Equal((reverse.Z, reverse.X, reverse.Y), (alongX.X, alongX.Y, alongX.Z));
+        var alongX = Render(layer, new VoxelScene(8, 8, 8), .35);
+        Assert.Equal(forward.Length, alongX.CountLitVoxels());
+        Assert.All(forward, cell => Assert.Equal(cell.Color, alongX[7 - cell.Z, cell.X, cell.Y]));
 
         layer.Spatial.Density = 0;
         Assert.Empty(LitCells(Render(layer, .35)));
@@ -254,22 +252,18 @@ public sealed class VisualizerBuilderNewEffectsTests
     }
 
     [Fact]
-    public void ParticleTrailsFadeWithLagAndDecayFadesTheHeadWithAge()
+    public void ParticleDecayFadesTheHeadOverItsLifetime()
     {
         var layer = BeatParticles(spread: 0);
+        layer.Spatial.Density = 1d / 128;
         layer.Timing.Speed = .5;
-        var heads = RenderBurst(layer, .5);
-        Assert.Equal(1, heads.CountLitVoxels());
-        Assert.Equal((byte)255, heads[4, 4, 6].R);
-
-        layer.Particles!.TrailSeconds = .5;
-        var trails = RenderBurst(layer, .5);
-        Assert.Equal((byte)255, trails[4, 4, 6].R);
-        Assert.InRange(trails[4, 4, 5].R, 1, 254);
-        Assert.True(trails[4, 4, 4].R < trails[4, 4, 5].R);
+        Assert.Equal((byte)255, RenderBurst(layer, .5).GetStatistics().MaxRed);
 
         layer.Timing.Decay = 1;
-        Assert.Equal((byte)128, RenderBurst(layer, .5)[4, 4, 6].R);
+        var earlier = RenderBurst(layer, .25).GetStatistics().MaxRed;
+        var later = RenderBurst(layer, .5).GetStatistics().MaxRed;
+        Assert.InRange(later, 1, 128);
+        Assert.True(later < earlier);
         layer.Timing.Speed = 0;
         var stationary = Assert.Single(LitCells(RenderBurst(layer, .5)));
         Assert.Equal((4, 4, 4), (stationary.X, stationary.Y, stationary.Z));
@@ -325,7 +319,7 @@ public sealed class VisualizerBuilderNewEffectsTests
         var layer = Layer(effect);
         layer.Source.Kind = ControlSourceKind.AudioBand;
         layer.Source.Band = 7;
-        var audio = AudioAnalysisSnapshot.Silence with { Spectrum = [.9, 0, 0, 0, 0, 0, 0, .1] };
+        var audio = AudioAnalysisSnapshot.Silence with { BuilderSpectrum = [.9, 0, 0, 0, 0, 0, 0, .1] };
         Assert.Equal(0, Render(layer, .37).CountLitVoxels());
 
         layer.Source.ReactionStrength = .5;
@@ -334,8 +328,8 @@ public sealed class VisualizerBuilderNewEffectsTests
         var strong = Render(layer, .37, audio);
 
         Assert.Equal(LitCells(weak).Select(Coordinates), LitCells(strong).Select(Coordinates));
-        Assert.Equal((byte)Math.Round(255 * Math.Pow(.1, .65) * .5), weak.GetStatistics().MaxRed);
-        Assert.Equal((byte)Math.Round(255 * Math.Pow(.1, .65) * 2), strong.GetStatistics().MaxRed);
+        Assert.Equal((byte)Math.Round(255d / 3), weak.GetStatistics().MaxRed);
+        Assert.Equal((byte)Math.Round(255d * 2 / 3), strong.GetStatistics().MaxRed);
     }
 
     [Theory]

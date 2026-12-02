@@ -45,6 +45,10 @@ public sealed class ControlSourceDefinition
     public ControlSourceKind Kind { get; set; } = ControlSourceKind.OverallLevel;
     public double Constant { get; set; } = 1;
     public int Band { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public FrequencyBandLayout BandLayout { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ThreeBand { get; set; }
     public double Frequency { get; set; } = 1;
     public double Phase { get; set; }
     public double ReactionStrength { get; set; } = 1;
@@ -92,6 +96,9 @@ public enum EffectKind { FullVolume, Plane, SpectrumColumns, Pulse, Rain, Wave, 
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ControlSourceKind { Constant, OverallLevel, AudioBand, BeatTrigger, Oscillator }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum FrequencyBandLayout { EightBands, ThreeBands }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ColorMappingKind { Fixed, Gradient, Rainbow }
