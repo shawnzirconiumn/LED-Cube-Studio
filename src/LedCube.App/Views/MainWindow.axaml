@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:LedCube.App.ViewModels"
+        xmlns:views="using:LedCube.App.Views"
         xmlns:presentation="using:LedCube.App.Presentation"
         xmlns:audio="using:LedCube.Audio"
         xmlns:hardware="using:LedCube.Hardware.Transport"
@@ -13,41 +14,114 @@
     <presentation:FriendlyNameConverter x:Key="FriendlyName" />
   </Window.Resources>
 
-  <TabControl>
+  <Window.Styles>
+    <Style Selector=":is(Button).builderTool">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="DropDownButton.builderTool">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="DropDownButton.layerPicker">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="Button.layerIcon">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.layerIcon:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Button.previewAction">
+      <Setter Property="Background" Value="#223748" />
+      <Setter Property="BorderBrush" Value="#38586F" />
+      <Setter Property="Foreground" Value="#E1F3FF" />
+    </Style>
+    <Style Selector="TextBox.builderTitle">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector="TextBox.builderDescription">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="#B8C8D7" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="5,4" />
+    </Style>
+  </Window.Styles>
+
+  <TabControl Name="WorkspaceTabs">
     <TabItem Header="Studio">
   <ScrollViewer>
     <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
-      <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="7"
-                  HorizontalAlignment="Right" Margin="0,0,0,11">
-        <TextBlock Text="●" Foreground="#59C7FF" FontSize="11" VerticalAlignment="Center" />
-        <TextBlock Text="{Binding ConnectionStateLabel}" FontWeight="SemiBold"
-                   VerticalAlignment="Center" />
-      </StackPanel>
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+        <StackPanel Spacing="3" Margin="0,0,12,0">
+          <TextBlock Text="Studio" FontSize="24" FontWeight="SemiBold" />
+          <TextBlock Text="Play a visualizer or test your cube." Opacity="0.68" TextWrapping="Wrap" />
+        </StackPanel>
+        <Border Grid.Column="1" VerticalAlignment="Top" BorderBrush="#405060"
+                BorderThickness="1" CornerRadius="6" Padding="10,5">
+          <TextBlock Text="{Binding ConnectionStateLabel}" FontWeight="SemiBold" />
+        </Border>
+      </Grid>
 
-      <Border Grid.Row="{Binding VisualizerSectionRow}" Padding="16" CornerRadius="8"
+      <Border Grid.Row="{Binding VisualizerSectionRow}" IsVisible="{Binding UsesAudio}"
+              Padding="16" CornerRadius="8"
               BorderThickness="1" BorderBrush="#405060" Margin="0,0,0,11">
         <StackPanel Spacing="8">
           <TextBlock Text="Visualizer" FontWeight="SemiBold" FontSize="16" />
-          <ComboBox ItemsSource="{Binding Visualizers}" SelectedItem="{Binding SelectedVisualizer}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="visualization:IVisualizer">
-                <Grid ColumnDefinitions="90,*" ToolTip.Tip="{Binding Description}">
-                  <TextBlock Grid.Column="0" Text="{Binding Category}" Opacity="0.55" FontSize="11"
-                             VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding DisplayName}" />
-                </Grid>
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
+          <Grid ColumnDefinitions="*,*">
+            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="90,*" Margin="0,0,10,0">
+              <TextBlock Text="Type" Foreground="#A8BACC" FontSize="12" Margin="12,0,0,4" />
+              <TextBlock Grid.Column="1" Text="Preset" Foreground="#A8BACC" FontSize="12" Margin="12,0,0,4" />
+              <ComboBox Grid.Row="1" Grid.ColumnSpan="2" Name="StudioPresetPicker" HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding Visualizers}" SelectedItem="{Binding StudioPreset, Mode=TwoWay}"
+                        PlaceholderText="Choose built-in preset" AutomationProperties.Name="Built-in visualizer preset">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="visualization:IVisualizer">
+                    <Grid ColumnDefinitions="90,*" ToolTip.Tip="{Binding Description}">
+                      <TextBlock Text="{Binding Category}" Foreground="#A8BACC" FontSize="12"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </Grid>
+            <StackPanel Grid.Column="1" Spacing="4" Margin="2,0,0,0">
+              <TextBlock Text="Saved visualizers" Foreground="#A8BACC" FontSize="12" Margin="2,0,0,0" />
+              <DropDownButton Name="StudioSavedMenu" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              AutomationProperties.Name="Play a saved visualizer">
+                <TextBlock Text="{Binding StudioSavedLabel}" TextTrimming="CharacterEllipsis" />
+              </DropDownButton>
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding StudioSavedError}" IsVisible="{Binding HasStudioSavedError}"
+                     TextWrapping="Wrap" Foreground="#FFB35C" FontSize="12" />
+          <TextBlock Text="{Binding SelectedVisualizer.Description}" IsVisible="{Binding !IsBuilderPreviewSelected}"
+                     TextWrapping="Wrap" Opacity="0.72" FontSize="12" />
           <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="90,*,52" Margin="0,3,0,0">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Sensitivity" VerticalAlignment="Center" />
             <Slider Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="200" TickFrequency="5"
-                    Value="{Binding Sensitivity}" />
+                    Value="{Binding Sensitivity}" AutomationProperties.Name="Sensitivity"
+                    ToolTip.Tip="How strongly the visualizer responds to sound." />
             <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding SensitivityLabel}"
                        HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBlock Grid.Row="1" Grid.Column="0" Text="Decay" VerticalAlignment="Center" />
             <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="5"
-                    Value="{Binding Decay}" />
+                    Value="{Binding Decay}" AutomationProperties.Name="Decay"
+                    ToolTip.Tip="Higher values fade faster when the sound gets quieter." />
             <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding DecayLabel}"
                        HorizontalAlignment="Right" VerticalAlignment="Center" />
           </Grid>
@@ -74,35 +148,41 @@
                 IsExpanded="{Binding DeviceSetupExpanded, Mode=TwoWay}" Margin="0,0,0,11">
         <Border Padding="16" Margin="0,8,0,0" CornerRadius="8"
                 BorderThickness="1" BorderBrush="#405060">
-          <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="120,*">
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="120,*">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Cube" VerticalAlignment="Center" />
             <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding Profiles}"
-                      SelectedItem="{Binding SelectedProfile}"
+                      SelectedItem="{Binding SelectedProfile}" AutomationProperties.Name="Cube profile"
                       IsEnabled="{Binding IsConnectionConfigurationEnabled}" Margin="0,3" />
 
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="Connection" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Serial port" VerticalAlignment="Center" />
             <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,3">
               <ComboBox Grid.Column="0" ItemsSource="{Binding SerialPorts}"
-                        SelectedItem="{Binding SelectedSerialPort}"
+                        SelectedItem="{Binding SelectedSerialPort}" PlaceholderText="Choose a serial port"
+                        AutomationProperties.Name="Serial port"
                         IsEnabled="{Binding IsConnectionConfigurationEnabled}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="hardware:SerialPortDescriptor">
-                    <TextBlock Text="{Binding Converter={StaticResource FriendlyName}}" />
+                    <TextBlock Text="{Binding Converter={StaticResource FriendlyName}}" ToolTip.Tip="{Binding Path}" />
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
               <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshPortsCommand}"
                       Margin="8,0,0,0" IsEnabled="{Binding IsConnectionConfigurationEnabled}"
-                      Opacity="0.78" />
+                      AutomationProperties.Name="Refresh serial ports" />
             </Grid>
-            <TextBlock Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasNoSerialPorts}"
-                       Text="No compatible serial connection found. Connect the LED cube and Refresh."
-                       TextWrapping="Wrap" Opacity="0.72" FontSize="12" Margin="0,2,0,5" />
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="Audio Output" VerticalAlignment="Center" />
-            <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,3">
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Output" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding StreamModes}"
+                      SelectedItem="{Binding SelectedStreamMode}" AutomationProperties.Name="Output mode"
+                      ToolTip.Tip="Choose a visualizer, an RGB layer sweep, or a solid-color test."
+                      IsEnabled="{Binding IsConnectionConfigurationEnabled}" Margin="0,3" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Audio output" VerticalAlignment="Center"
+                       IsVisible="{Binding UsesAudio}" />
+            <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,3" IsVisible="{Binding UsesAudio}">
               <ComboBox Grid.Column="0" ItemsSource="{Binding AudioSources}"
-                        SelectedItem="{Binding SelectedAudioSource}"
+                        SelectedItem="{Binding SelectedAudioSource}" PlaceholderText="Choose an audio output"
+                        AutomationProperties.Name="Audio output"
                         IsEnabled="{Binding IsConnectionConfigurationEnabled}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="audio:AudioSourceInfo">
@@ -112,31 +192,33 @@
               </ComboBox>
               <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshAudioSourcesCommand}"
                       Margin="8,0,0,0" IsEnabled="{Binding IsConnectionConfigurationEnabled}"
-                      Opacity="0.78" />
+                      AutomationProperties.Name="Refresh audio outputs" />
             </Grid>
-            <TextBlock Grid.Row="4" Grid.Column="1" IsVisible="{Binding HasNoAudioSource}"
-                       Text="No compatible audio output found. Check your audio output and Refresh."
-                       TextWrapping="Wrap" Opacity="0.72" FontSize="12" Margin="0,2,0,5" />
 
-            <Expander Grid.Row="5" Grid.ColumnSpan="2" Header="Advanced" Margin="0,6,0,0">
-              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="120,*" Margin="0,7,0,2">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Baud rate" VerticalAlignment="Center" />
-                <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding BaudRates}"
-                          SelectedItem="{Binding SelectedBaudRate}"
-                          IsEnabled="{Binding IsConnectionConfigurationEnabled}" Margin="0,3" />
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Source mode" VerticalAlignment="Center" />
-                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding StreamModes}"
-                          SelectedItem="{Binding SelectedStreamMode}"
+            <Expander Grid.Row="4" Grid.ColumnSpan="2" Header="Advanced" Margin="0,6,0,0">
+              <Grid ColumnDefinitions="120,*" Margin="0,7,0,2">
+                <TextBlock Grid.Column="0" Text="Baud rate" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding BaudRates}"
+                          SelectedItem="{Binding SelectedBaudRate}" AutomationProperties.Name="Baud rate"
                           IsEnabled="{Binding IsConnectionConfigurationEnabled}" Margin="0,3" />
               </Grid>
             </Expander>
 
-            <TextBlock Grid.Row="6" Grid.ColumnSpan="2" IsVisible="{Binding IsDisconnected}"
-                       Text="{Binding UserStatus}" TextWrapping="Wrap" Opacity="0.72"
-                       FontSize="12" Margin="0,9,0,3" />
-            <Button Grid.Row="7" Grid.Column="1" IsVisible="{Binding IsDisconnected}"
-                    Content="Connect" Command="{Binding ToggleConnectionCommand}"
-                    MinWidth="112" HorizontalAlignment="Right" Margin="0,6,0,0" />
+            <Border Grid.Row="5" Grid.ColumnSpan="2" IsVisible="{Binding HasConnectionError}"
+                    Background="#403018" BorderBrush="#B9822C" BorderThickness="1"
+                    Padding="10" CornerRadius="6" Margin="0,10,0,0">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding UserStatus}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding ConnectionErrorDetail}" TextWrapping="Wrap" Opacity="0.8" FontSize="12" />
+              </StackPanel>
+            </Border>
+            <Grid Grid.Row="6" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto"
+                  IsVisible="{Binding IsDisconnected}" Margin="0,12,0,0">
+              <TextBlock Text="{Binding ConnectionHint}" TextWrapping="Wrap"
+                         VerticalAlignment="Center" Opacity="0.82" Margin="0,0,12,0" />
+              <Button Grid.Column="1" Content="Connect" Command="{Binding ToggleConnectionCommand}"
+                      MinWidth="112" HorizontalContentAlignment="Center" />
+            </Grid>
           </Grid>
         </Border>
       </Expander>
@@ -169,99 +251,130 @@
   </ScrollViewer>
     </TabItem>
     <TabItem Header="Visualizer Builder">
-      <ScrollViewer>
-        <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,10">
-            <StackPanel>
-              <TextBlock Text="{Binding Builder.DocumentTitle}" FontSize="21" FontWeight="SemiBold" />
-              <TextBlock Text="Build with a few clear ingredients, then refine only when you need to."
-                         Opacity="0.62" FontSize="12" />
-            </StackPanel>
-            <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.Modes}"
-                      SelectedItem="{Binding Builder.SelectedMode}" MinWidth="120" Margin="8,0" />
-            <StackPanel Grid.Column="2" Spacing="5" HorizontalAlignment="Right">
-              <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
-                <Button Content="Try It Now" Command="{Binding Builder.TryNowCommand}" />
-                <Button Content="Stop Preview" Command="{Binding Builder.StopPreviewCommand}"
-                        IsEnabled="{Binding IsBuilderPreviewSelected}" />
-              </StackPanel>
-              <TextBlock Text="{Binding BuilderPreviewStatus}" Foreground="#59C7FF"
-                         FontWeight="SemiBold" HorizontalAlignment="Right" />
-            </StackPanel>
-          </Grid>
+      <ScrollViewer Name="BuilderScroll">
+        <Grid Margin="20,12,20,16" RowDefinitions="Auto,Auto,*,Auto">
+          <Border Background="#121A23" BorderBrush="#2A3948"
+                  BorderThickness="1" CornerRadius="8" Margin="0,0,0,12">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+              <Grid ColumnDefinitions="5*,6*" Margin="12,7,12,7">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,12,0">
+                  <TextBox Name="BuilderDocumentName" Classes="builderTitle" Watermark="Untitled visualizer"
+                           Text="{Binding Builder.Name, UpdateSourceTrigger=PropertyChanged}"
+                           AutomationProperties.Name="Visualizer name" ToolTip.Tip="Edit visualizer name" />
+                  <Border Grid.Column="1" IsVisible="{Binding Builder.IsDirty}" VerticalAlignment="Center" Margin="6,0,0,0"
+                          Background="#3F3020" CornerRadius="4" Padding="6,3">
+                    <TextBlock Text="Unsaved" Foreground="#F4C589" FontSize="11" />
+                  </Border>
+                </Grid>
+                <TextBox Grid.Column="1" Classes="builderDescription" VerticalAlignment="Center"
+                         Watermark="Add a description…" Text="{Binding Builder.Description, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Visualizer description" ToolTip.Tip="Edit visualizer description" />
+              </Grid>
 
-          <Border Grid.Row="1" Padding="10" CornerRadius="7" BorderThickness="1" BorderBrush="#405060" Margin="0,0,0,10">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Button Content="New" Command="{Binding Builder.NewCommand}" Margin="0,0,16,0" />
-              <TextBlock Text="Open:" VerticalAlignment="Center" Margin="0,0,6,0" />
-              <ComboBox Width="210" ItemsSource="{Binding Builder.SavedVisualizers}"
-                        SelectedItem="{Binding Builder.SelectedSavedVisualizer}" />
-              <Button Content="Open" Command="{Binding Builder.OpenCommand}" Margin="7,0,18,0" />
-              <TextBlock Text="Examples:" VerticalAlignment="Center" Margin="0,0,6,0" />
-              <ComboBox Width="210" ItemsSource="{Binding Builder.Presets}" SelectedItem="{Binding Builder.SelectedPreset}"
-                        DisplayMemberBinding="{Binding Name}" />
-              <Button Content="Load Example" Command="{Binding Builder.UsePresetCommand}" Margin="7,0,18,0" />
-              <Button Content="Save" Command="{Binding Builder.SaveCommand}" />
-              <Button Content="Save As" Command="{Binding Builder.SaveAsCommand}" Margin="7,0,0,0" />
-            </WrapPanel>
+              <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="#273644" Padding="10,5">
+                <Grid Name="BuilderToolbar" ColumnDefinitions="*,Auto">
+                  <StackPanel Name="BuilderFileTools" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button Classes="builderTool" Content="New" Command="{Binding Builder.NewCommand}" />
+                    <DropDownButton Classes="builderTool" Name="OpenMenu" Content="Open" ToolTip.Tip="{Binding Builder.StorageLocation}" />
+                    <Button Classes="builderTool" Content="Save" Command="{Binding Builder.SaveCommand}" />
+                    <Button Classes="builderTool" Content="Save As" Command="{Binding Builder.SaveAsCommand}" />
+                    <Border Width="1" Height="16" Background="#3A4D5F" Margin="5,0" />
+                    <DropDownButton Classes="builderTool" Name="ExamplesMenu" Content="Examples" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Name="BuilderPreviewTools" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <TextBlock Text="Preview" FontSize="12" Foreground="#A8BACC" VerticalAlignment="Center" Margin="2,0,3,0" />
+                    <Button Classes="builderTool previewAction" Content="Screen" AutomationProperties.Name="Preview on screen"
+                            ToolTip.Tip="Preview on screen with simulated audio"
+                            IsEnabled="{Binding !Builder.HasValidationMessage}" Click="ShowScreenPreview" />
+                    <Grid MinWidth="66">
+                      <Button Classes="builderTool previewAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Cube"
+                              AutomationProperties.Name="Preview on cube" Command="{Binding Builder.TryNowCommand}"
+                              IsVisible="{Binding !IsBuilderPreviewSelected}" />
+                      <Button Classes="builderTool previewAction" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Stop"
+                              AutomationProperties.Name="Stop cube preview" Command="{Binding Builder.StopPreviewCommand}"
+                              IsVisible="{Binding IsBuilderPreviewSelected}" />
+                    </Grid>
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <TextBlock Grid.Row="2" IsVisible="{Binding IsBuilderPreviewSelected}" Text="{Binding BuilderPreviewStatus}"
+                         HorizontalAlignment="Right" Margin="12,0,13,7" Foreground="#83D5FA" FontSize="12" TextWrapping="Wrap" />
+            </Grid>
           </Border>
 
-          <Grid Grid.Row="2" ColumnDefinitions="70,*,85,*" Margin="2,0,2,10">
-            <TextBlock Text="Name" VerticalAlignment="Center" />
-            <TextBox Grid.Column="1" Text="{Binding Builder.Name, UpdateSourceTrigger=PropertyChanged}" />
-            <TextBlock Grid.Column="2" Text="Description" VerticalAlignment="Center" Margin="12,0,0,0" />
-            <TextBox Grid.Column="3" Text="{Binding Builder.Description, UpdateSourceTrigger=PropertyChanged}" />
-          </Grid>
-
-          <Border Grid.Row="3" IsVisible="{Binding Builder.HasPendingDiscard}" Background="#403018" BorderBrush="#B9822C"
+          <Border Grid.Row="1" IsVisible="{Binding Builder.HasPendingDiscard}" Background="#403018" BorderBrush="#B9822C"
                   BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10">
             <Grid ColumnDefinitions="*,Auto,Auto">
               <TextBlock Text="{Binding Builder.DiscardPrompt}" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Content="Discard &amp; Continue" Command="{Binding Builder.ContinueDiscardCommand}" />
+              <Button Grid.Column="1" Content="{Binding Builder.ConfirmLabel}" Command="{Binding Builder.ContinueDiscardCommand}" />
               <Button Grid.Column="2" Content="Cancel" Command="{Binding Builder.CancelDiscardCommand}" Margin="7,0,0,0" />
             </Grid>
           </Border>
 
-          <Grid Grid.Row="4" ColumnDefinitions="285,*">
+          <Grid Grid.Row="2" ColumnDefinitions="285,*">
             <Border Grid.Column="0" Padding="12" CornerRadius="8" BorderThickness="1" BorderBrush="#405060" Margin="0,0,12,0">
-              <Grid RowDefinitions="Auto,*,Auto,Auto">
-                <TextBlock Text="Layers" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,7" />
+              <Grid RowDefinitions="Auto,*,Auto">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                  <TextBlock Text="Layers" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+                  <DropDownButton Grid.Column="1" Name="AddMenu" Classes="layerPicker" Content="Add layer" />
+                </Grid>
                 <ListBox Grid.Row="1" MinHeight="250" ItemsSource="{Binding Builder.Layers}"
                          SelectedItem="{Binding Builder.SelectedLayer}">
+                  <ListBox.Styles>
+                    <Style Selector="ListBoxItem:selected">
+                      <Setter Property="Background" Value="#224A64" />
+                      <Setter Property="BorderBrush" Value="#70CEFF" />
+                      <Setter Property="BorderThickness" Value="3,0,0,0" />
+                    </Style>
+                  </ListBox.Styles>
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LayerEditorViewModel">
                       <Grid ColumnDefinitions="Auto,*" Margin="2,5">
-                        <CheckBox IsChecked="{Binding Enabled}" VerticalAlignment="Center"
+                        <CheckBox Click="ToggleLayer" IsChecked="{Binding Enabled, Mode=OneWay}" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center"
                                   ToolTip.Tip="Enable or disable this layer without deleting it." />
                         <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                          <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="{Binding Position}" Foreground="#70CEFF" FontWeight="Bold" />
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                          </StackPanel>
                           <TextBlock Text="{Binding Summary}" FontSize="11" Opacity="0.62" />
                         </StackPanel>
                       </Grid>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
                 </ListBox>
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
-                  <ComboBox ItemsSource="{Binding Builder.EffectChoices}" SelectedItem="{Binding Builder.EffectToAdd}" />
-                  <Button Grid.Column="1" Content="Add Layer" Command="{Binding Builder.AddLayerCommand}" Margin="7,0,0,0" />
-                </Grid>
-                <Grid Grid.Row="3" ColumnDefinitions="*,*,*" Margin="0,7,0,0">
-                  <Button Content="Remove" Command="{Binding Builder.RemoveLayerCommand}" />
-                  <Button Grid.Column="1" Content="Move Up" Command="{Binding Builder.MoveLayerUpCommand}" Margin="5,0" />
-                  <Button Grid.Column="2" Content="Move Down" Command="{Binding Builder.MoveLayerDownCommand}" />
-                </Grid>
+                <Border Grid.Row="2" BorderBrush="#273644" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,8,0,0">
+                  <Grid Name="LayerTools" ColumnDefinitions="*,32,32,40">
+                    <DropDownButton Name="ChangeLayerMenu" Classes="layerPicker" Content="Change effect"
+                                    HorizontalAlignment="Stretch" Margin="0,0,6,0"
+                                    IsEnabled="{Binding Builder.HasSelectedLayer}" ToolTip.Tip="{Binding Builder.PickerEffect}" />
+                    <Button Grid.Column="1" Name="MoveLayerUp" Classes="builderTool layerIcon"
+                            AutomationProperties.Name="Move layer up" ToolTip.Tip="Move layer up"
+                            IsEnabled="{Binding Builder.CanMoveLayerUp}" Command="{Binding Builder.MoveLayerUpCommand}">
+                      <PathIcon Width="14" Height="14" Data="M7,2 L12,7 L10.6,8.4 L8,5.8 V12 H6 V5.8 L3.4,8.4 L2,7 Z" />
+                    </Button>
+                    <Button Grid.Column="2" Name="MoveLayerDown" Classes="builderTool layerIcon"
+                            AutomationProperties.Name="Move layer down" ToolTip.Tip="Move layer down"
+                            IsEnabled="{Binding Builder.CanMoveLayerDown}" Command="{Binding Builder.MoveLayerDownCommand}">
+                      <PathIcon Width="14" Height="14" Data="M7,12 L2,7 L3.4,5.6 L6,8.2 V2 H8 V8.2 L10.6,5.6 L12,7 Z" />
+                    </Button>
+                    <Button Grid.Column="3" Name="RemoveLayer" Classes="builderTool layerIcon" HorizontalAlignment="Right"
+                            AutomationProperties.Name="Remove layer" ToolTip.Tip="Remove the selected layer"
+                            IsEnabled="{Binding Builder.HasSelectedLayer}" Command="{Binding Builder.RemoveLayerCommand}">
+                      <PathIcon Width="14" Height="14" Data="M6,1 H10 V3 H14 V4.5 H2 V3 H6 Z M4,6 H12 L11.3,14 H4.7 Z" />
+                    </Button>
+                  </Grid>
+                </Border>
               </Grid>
             </Border>
 
             <Border Grid.Column="1" Padding="14" CornerRadius="8" BorderThickness="1" BorderBrush="#405060">
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="Selected Layer" FontWeight="SemiBold" FontSize="16" />
-                  <CheckBox Grid.Column="1" Content="Enabled" IsChecked="{Binding Builder.SelectedLayer.Enabled}" />
-                </Grid>
+              <StackPanel Spacing="8" IsVisible="{Binding Builder.HasSelectedLayer}">
+                <TextBlock Name="EditingTarget" Text="{Binding Builder.EditingTarget}"
+                           Foreground="#70CEFF" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="115,*">
                   <TextBlock Text="Layer Name" VerticalAlignment="Center" />
-                  <TextBox Grid.Column="1" Text="{Binding Builder.SelectedLayer.Name, UpdateSourceTrigger=PropertyChanged}" />
+                  <TextBox Name="EditingName" Grid.Column="1" Text="{Binding Builder.SelectedLayer.Name, UpdateSourceTrigger=PropertyChanged}" />
                 </Grid>
                 <Grid ColumnDefinitions="115,*">
                   <TextBlock Text="{Binding Builder.SelectedLayer.ReactToLabel}" VerticalAlignment="Center" />
@@ -271,21 +384,34 @@
                 </Grid>
 
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioBand}">
-                  <TextBlock Text="Frequency Band" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.FrequencyBandChoices}"
-                            SelectedItem="{Binding Builder.SelectedLayer.FrequencyBandChoice}"
-                            ToolTip.Tip="Selects one of the eight analyzed music frequency ranges." />
+                  <TextBlock Text="Band Layout" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.BandLayoutChoices}"
+                            SelectedItem="{Binding Builder.SelectedLayer.BandLayoutChoice}"
+                            ToolTip.Tip="Use 3 Bands for bass, midrange, and treble or 8 Bands for finer control." />
                 </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowReactionStrength}">
+                <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioBand}">
+                  <TextBlock Text="Frequency Band" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.FrequencyBandChoices}"
+                            SelectedItem="{Binding Builder.SelectedLayer.FrequencyBandChoice}"
+                            ToolTip.Tip="Selects the frequency range used by this layer." />
+                </Grid>
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowReactionStrength}">
                   <TextBlock Text="Reaction Strength" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="25" Maximum="300" Value="{Binding Builder.SelectedLayer.ReactionStrengthPercent}"
+                  <views:BuilderSlider Name="ReactionStrength" Grid.Column="1" Minimum="0" Maximum="300" TickFrequency="25" TickPlacement="BottomRight"
+                          SmallChange="5" LargeChange="25" Value="{Binding Builder.SelectedLayer.ReactionStrengthPercent}"
                           ToolTip.Tip="{Binding Builder.SelectedLayer.ReactionStrengthHelp}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ReactionStrengthDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*,*" Margin="6,0">
+                    <TextBlock Text="0%" FontSize="11" Opacity="0.72" />
+                    <TextBlock Grid.Column="1" Text="100%" FontSize="11" Opacity="0.72" />
+                    <TextBlock Grid.Column="2" Text="300%" HorizontalAlignment="Right" FontSize="11" Opacity="0.72" />
+                  </Grid>
                 </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowOscillatorFrequency}">
                   <TextBlock Text="Auto Pulse" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="10" Value="{Binding Builder.SelectedLayer.Frequency}"
+                  <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="{Binding Builder.SelectedLayer.FrequencyMaximum}"
+                          SmallChange="0.1" LargeChange="1" Value="{Binding Builder.SelectedLayer.Frequency}"
                           ToolTip.Tip="How many automatic cycles happen each second." />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.AutoPulseDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
@@ -297,15 +423,17 @@
                 </Grid>
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowPrimaryColor}">
                   <TextBlock Text="Color" VerticalAlignment="Center" />
-                  <ColorPicker Grid.Column="1" Color="{Binding Builder.SelectedLayer.PrimaryPickerColor, Mode=TwoWay}" />
+                  <ColorPicker Grid.Column="1" HorizontalAlignment="Left" Color="{Binding Builder.SelectedLayer.PrimaryPickerColor, Mode=TwoWay}" />
                 </Grid>
                 <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowSecondaryColor}">
                   <TextBlock Text="Second Color" VerticalAlignment="Center" />
-                  <ColorPicker Grid.Column="1" Color="{Binding Builder.SelectedLayer.SecondaryPickerColor, Mode=TwoWay}" />
+                  <ColorPicker Grid.Column="1" HorizontalAlignment="Left" Color="{Binding Builder.SelectedLayer.SecondaryPickerColor, Mode=TwoWay}" />
                 </Grid>
                 <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowRainbowControls}">
                   <TextBlock Text="Rainbow Speed" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="-2" Maximum="2" Value="{Binding Builder.SelectedLayer.RainbowSpeed}" />
+                  <views:BuilderSlider Name="RainbowSpeed" Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.RainbowSpeedMinimum}"
+                          Maximum="{Binding Builder.SelectedLayer.RainbowSpeedMaximum}"
+                          SmallChange="0.05" LargeChange="0.25" Value="{Binding Builder.SelectedLayer.RainbowSpeed}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RainbowSpeedDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
@@ -314,126 +442,143 @@
 
                 <Grid ColumnDefinitions="115,*,105">
                   <TextBlock Text="Intensity" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Builder.SelectedLayer.IntensityPercent}" />
+                  <views:BuilderSlider Name="LayerIntensity" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Builder.SelectedLayer.IntensityPercent}" />
                   <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.IntensityDisplay}"
                              VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                 </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowSpeed}">
-                  <TextBlock Text="{Binding Builder.SelectedLayer.SpeedLabel}" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="2" Value="{Binding Builder.SelectedLayer.Speed}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.SpeedDisplay}"
-                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowDensity}">
-                  <TextBlock Text="Density" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Builder.SelectedLayer.DensityPercent}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.DensityDisplay}"
-                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                </Grid>
-                <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowDirection}">
-                  <TextBlock Text="Direction" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.DirectionChoices}"
-                            SelectedItem="{Binding Builder.SelectedLayer.DirectionChoice}" />
-                </Grid>
-                <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAxis}">
-                  <TextBlock Text="{Binding Builder.SelectedLayer.AxisLabel}" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.AxisChoices}"
-                            SelectedItem="{Binding Builder.SelectedLayer.AxisChoice}" />
-                </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowDecay}">
-                  <TextBlock Text="Fade Time" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0" Maximum="2" Value="{Binding Builder.SelectedLayer.FadeSeconds}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.FadeTimeDisplay}"
-                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                </Grid>
-                <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowLifetime}">
-                  <TextBlock Text="Trail Time" VerticalAlignment="Center" />
-                  <Slider Grid.Column="1" Minimum="0.1" Maximum="5" Value="{Binding Builder.SelectedLayer.Lifetime}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.LifetimeDisplay}"
-                             VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                </Grid>
-
-                <Expander Header="Advanced Controls" IsExpanded="True" IsVisible="{Binding Builder.ShowAdvancedControls}" Margin="0,5,0,0">
+                <StackPanel IsVisible="{Binding Builder.SelectedLayer.HasSavedAdjustments}" Spacing="3">
+                  <TextBlock Text="{Binding Builder.SelectedLayer.SavedAdjustments, StringFormat='Saved adjustments: {0}'}" TextWrapping="Wrap" />
+                  <Button Content="Reset saved adjustments" Command="{Binding Builder.SelectedLayer.ResetSavedAdjustments}" />
+                </StackPanel>
+                <Expander Header="More" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" IsExpanded="{Binding Builder.EffectDetailsOpen, Mode=TwoWay}">
                   <StackPanel Spacing="7" Margin="0,8,0,0">
-                    <Grid ColumnDefinitions="115,*">
-                      <TextBlock Text="Change Effect Type" VerticalAlignment="Center" />
-                      <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.EffectChoices}"
-                                SelectedItem="{Binding Builder.SelectedLayer.EffectChoice}"
-                                ToolTip.Tip="Changes this layer's effect while preserving compatible settings." />
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowWaveShape}">
+                      <TextBlock Text="Wavelength" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="5" Maximum="200" SmallChange="1" LargeChange="10"
+                              Value="{Binding Builder.SelectedLayer.WavelengthPercent}"
+                              ToolTip.Tip="Distance between wave crests as a percentage of the Travel Axis. 100% fits one full wave." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.WavelengthDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
                     </Grid>
-                    <TextBlock Text="Changing type preserves compatible settings; review the controls that appear afterward."
-                               Margin="115,0,0,2" Opacity="0.6" FontSize="11" TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="115,*">
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowWaveShape}">
+                      <TextBlock Text="Amplitude" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                              Value="{Binding Builder.SelectedLayer.WaveAmplitudePercent}"
+                              ToolTip.Tip="Maximum sideways displacement as a percentage of the cube dimension across the wave." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.WaveAmplitudeDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowRadius}">
+                      <TextBlock Text="Radius" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                              Value="{Binding Builder.SelectedLayer.RadiusPercent}"
+                              ToolTip.Tip="Radius as a percentage of the shortest dimension across the shape." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RadiusDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowHelixTurns}">
+                      <TextBlock Text="Turns" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="8" SmallChange="0.05" LargeChange="0.25"
+                              Value="{Binding Builder.SelectedLayer.HelixTurns}"
+                              ToolTip.Tip="Number of turns the coil makes along its axis. Zero makes a straight line." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.HelixTurnsDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowSphereExpansion}">
+                      <TextBlock Text="Expansion" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" LargeChange="5"
+                              Value="{Binding Builder.SelectedLayer.SphereExpansionPercent}"
+                              ToolTip.Tip="How far the shell expands and contracts around its base radius, as a percentage of the shortest cube dimension." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.SphereExpansionDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowThickness}">
+                      <TextBlock Text="{Binding Builder.SelectedLayer.ThicknessLabel}" VerticalAlignment="Center" />
+                      <views:BuilderSlider Name="ScannerWidth" Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.ThicknessMinimumPercent}"
+                              Maximum="100" SmallChange="1" LargeChange="5" Value="{Binding Builder.SelectedLayer.ThicknessPercent}"
+                              ToolTip.Tip="{Binding Builder.SelectedLayer.ThicknessHelp}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ThicknessDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowSpeed}">
+                      <TextBlock Text="{Binding Builder.SelectedLayer.SpeedLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="{Binding Builder.SelectedLayer.SpeedMaximum}"
+                              SmallChange="0.05" LargeChange="0.25" Value="{Binding Builder.SelectedLayer.Speed}"
+                              ToolTip.Tip="{Binding Builder.SelectedLayer.SpeedHelp}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.SpeedDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowDensity}">
+                      <TextBlock Text="Density" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Builder.SelectedLayer.DensityPercent}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.DensityDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowParticleSpread}">
+                      <TextBlock Text="Spread" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="180" SmallChange="1" LargeChange="15"
+                              Value="{Binding Builder.SelectedLayer.ParticleSpreadDegrees}"
+                              ToolTip.Tip="0° sends particles along the Motion Axis. 180° allows motion in all directions." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ParticleSpreadDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowDirection}">
+                      <TextBlock Text="{Binding Builder.SelectedLayer.DirectionLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.DirectionChoices}"
+                                SelectedItem="{Binding Builder.SelectedLayer.DirectionChoice}"
+                                ToolTip.Tip="{Binding Builder.SelectedLayer.DirectionHelp}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAxis}">
+                      <TextBlock Text="{Binding Builder.SelectedLayer.AxisLabel}" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.AxisChoices}"
+                                SelectedItem="{Binding Builder.SelectedLayer.AxisChoice}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowDecay}">
+                      <TextBlock Text="Fade Time" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="2" Value="{Binding Builder.SelectedLayer.FadeSeconds}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.FadeTimeDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowLifetime}">
+                      <TextBlock Text="{Binding Builder.SelectedLayer.LifetimeLabel}" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="{Binding Builder.SelectedLayer.LifetimeMinimum}"
+                              Maximum="{Binding Builder.SelectedLayer.LifetimeMaximum}" SmallChange="0.05" LargeChange="0.25"
+                              Value="{Binding Builder.SelectedLayer.Lifetime}" ToolTip.Tip="{Binding Builder.SelectedLayer.LifetimeHelp}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.LifetimeDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowTrailTime}">
+                      <TextBlock Text="Trail Time" VerticalAlignment="Center" />
+                      <views:BuilderSlider Grid.Column="1" Minimum="0" Maximum="5" SmallChange="0.05" LargeChange="0.25"
+                              Value="{Binding Builder.SelectedLayer.TrailSeconds}"
+                              ToolTip.Tip="How long the path fades behind the moving head. Zero turns the trail off." />
+                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.TrailTimeDisplay}"
+                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowAudioIntensity}">
+                      <TextBlock Text="Reaction Target" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.SelectedLayer.ReactionTargetChoices}"
+                                SelectedItem="{Binding Builder.SelectedLayer.ReactionTargetChoice}"
+                                ToolTip.Tip="{Binding Builder.SelectedLayer.ReactToHelp}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.HasLayerOverlap}">
                       <TextBlock Text="Blend" VerticalAlignment="Center" />
                       <ComboBox Grid.Column="1" ItemsSource="{Binding Builder.BlendChoices}"
                                 SelectedItem="{Binding Builder.SelectedLayer.BlendChoice}"
                                 ToolTip.Tip="{Binding Builder.SelectedLayer.BlendHelp}" />
                     </Grid>
-                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowPrimaryColor}">
-                      <TextBlock Text="Exact Color" VerticalAlignment="Center" />
-                      <TextBox Grid.Column="1" Text="{Binding Builder.SelectedLayer.PrimaryColor}" Watermark="#00B4FF" />
-                    </Grid>
-                    <Grid ColumnDefinitions="115,*" IsVisible="{Binding Builder.SelectedLayer.ShowSecondaryColor}">
-                      <TextBlock Text="Exact Second Color" VerticalAlignment="Center" />
-                      <TextBox Grid.Column="1" Text="{Binding Builder.SelectedLayer.SecondaryColor}" Watermark="#FF00B4" />
-                    </Grid>
-                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowRainbowControls}"
-                          ToolTip.Tip="Shifts where the rainbow colors begin without changing animation speed.">
-                      <TextBlock Text="Rainbow Offset" VerticalAlignment="Center" />
-                      <Slider Grid.Column="1" Minimum="0" Maximum="100"
-                              Value="{Binding Builder.SelectedLayer.RainbowOffsetPercent}" />
-                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.RainbowOffsetDisplay}"
-                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                    </Grid>
-                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowThickness}">
-                      <TextBlock Text="Thickness" VerticalAlignment="Center" />
-                      <Slider Grid.Column="1" Minimum="0.1" Maximum="100" Value="{Binding Builder.SelectedLayer.ThicknessPercent}"
-                              ToolTip.Tip="Thickness as a percentage of the cube size." />
-                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.ThicknessDisplay}"
-                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                    </Grid>
-                    <Grid ColumnDefinitions="115,*,105" IsVisible="{Binding Builder.SelectedLayer.ShowOffset}">
-                      <TextBlock Text="Start Position" VerticalAlignment="Center" />
-                      <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Builder.SelectedLayer.OffsetPercent}"
-                              ToolTip.Tip="Starting position along the travel axis, as a percentage." />
-                      <TextBlock Grid.Column="2" Text="{Binding Builder.SelectedLayer.OffsetDisplay}"
-                                 VerticalAlignment="Center" TextAlignment="Right" Margin="7,0,0,0" />
-                    </Grid>
-                  </StackPanel>
-                </Expander>
 
-                <StackPanel IsVisible="{Binding Builder.ShowExpertControls}">
-                <Expander Header="Expert Parameters" IsExpanded="True"
-                          IsVisible="{Binding Builder.SelectedLayer.ShowExpertParameters}" Margin="0,3,0,0">
-                  <StackPanel Margin="0,8,0,0" Spacing="7">
-                    <Grid ColumnDefinitions="150,*" IsVisible="{Binding Builder.SelectedLayer.ShowSourcePhase}">
-                      <TextBlock Text="Auto Cycle Offset (%)" VerticalAlignment="Center" />
-                      <NumericUpDown Grid.Column="1" Minimum="-100" Maximum="100" Increment="5"
-                                     Value="{Binding Builder.SelectedLayer.SourcePhasePercent}"
-                                     ToolTip.Tip="Moves the automatic pulse forward or backward within its cycle." />
-                    </Grid>
-                    <Grid ColumnDefinitions="150,*" IsVisible="{Binding Builder.SelectedLayer.ShowMotionPhase}">
-                      <TextBlock Text="Drop Pattern Offset (%)" VerticalAlignment="Center" />
-                      <NumericUpDown Grid.Column="1" Minimum="-100" Maximum="100" Increment="5"
-                                     Value="{Binding Builder.SelectedLayer.MotionPhasePercent}"
-                                     ToolTip.Tip="Offsets every drop along its repeating path." />
-                    </Grid>
                   </StackPanel>
                 </Expander>
-                </StackPanel>
               </StackPanel>
             </Border>
           </Grid>
 
-          <Grid Grid.Row="5" ColumnDefinitions="*,Auto" Margin="2,10,2,0">
-            <StackPanel>
-              <TextBlock Text="{Binding Builder.ValidationMessage}" Foreground="#FFB35C"
-                         IsVisible="{Binding Builder.HasValidationMessage}" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding Builder.Status}" TextWrapping="Wrap" />
-            </StackPanel>
-            <TextBlock Grid.Column="1" Text="{Binding Builder.StorageLocation}" Opacity="0.45"
-                       FontSize="11" VerticalAlignment="Bottom" />
-          </Grid>
+          <StackPanel Grid.Row="3" Margin="2,8,2,0">
+            <TextBlock Text="{Binding Builder.ValidationMessage}" Foreground="#FFB35C"
+                       IsVisible="{Binding Builder.HasValidationMessage}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Builder.Status}" Foreground="#A8BACC" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
         </Grid>
       </ScrollViewer>
     </TabItem>

@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Threading;
 using LedCube.App.Presentation;
 using LedCube.App.Settings;
+using LedCube.App.VisualizerBuilder;
 using LedCube.Audio;
 using LedCube.Core.Audio;
 using LedCube.Core.Devices;
@@ -41,6 +42,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
     private AudioSourceInfo? _selectedAudioSource;
     private IVisualizer _selectedVisualizer;
     private IVisualizer _visualizerBeforePreview;
+    private long _visualizerSelectionRevision;
+    private string _studioSavedError = string.Empty;
     private StreamModeOption _selectedStreamMode;
     private int _selectedBaudRate;
     private double _sensitivity = 100;
@@ -48,6 +51,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
     private string _connectionStatus = "Disconnected";
     private string _audioStatus = "Audio capture is stopped.";
     private string _detailStatus;
+    private string _connectionErrorDetail = string.Empty;
     private string _userStatus = "Configure a device and connect to begin streaming.";
     private string _diagnosticLog = "Hardware-path telemetry appears here while connected.";
     private string _audioPipelineDiagnostic = "Audio pipeline diagnostic appears here in audio mode.";
@@ -104,7 +108,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         Builder = new VisualizerBuilderViewModel();
         Builder.PreviewRequested += BuilderOnPreviewRequested;
         Builder.PreviewStopped += BuilderOnPreviewStopped;
-        Visualizers = VisualizerRegistry.CreateAll().Concat<IVisualizer>([Builder.Runtime]).ToArray();
+        Visualizers = VisualizerRegistry.CreateAll();
         _selectedVisualizer = Visualizers[0];
         _visualizerBeforePreview = _selectedVisualizer;
         StreamModes =
@@ -112,12 +116,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             new StreamModeOption("Audio visualizer", null),
             new StreamModeOption("Hardware test: solid red", VoxelColor.Red),
             new StreamModeOption("Hardware test: solid green", VoxelColor.Green),
-            new StreamModeOption("Hardware test: solid blue", VoxelColor.Blue)
+            new StreamModeOption("Hardware test: solid blue", VoxelColor.Blue),
+            new StreamModeOption("Hardware test: RGB layer sweep", null, IsLayerSweep: true)
         ];
         _selectedStreamMode = StreamModes[0];
         _selectedBaudRate = _selectedProfile.DefaultBaudRate;
         _detailStatus = _selectedProfile.ProtocolStatus;
-        ToggleConnectionCommand = new AsyncCommand(ToggleConnectionAsync);
+        ToggleConnectionCommand = new AsyncCommand(ToggleConnectionAsync,
+            () => !IsConnecting && (IsConnected || ConnectionBlocker is null));
         RefreshPortsCommand = new RelayCommand(RefreshPorts);
         RefreshAudioSourcesCommand = new AsyncCommand(RefreshAudioSourcesAsync);
         _device.FrameEncoded += DeviceOnFrameEncoded;
@@ -154,6 +160,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             SelectedBaudRate = value.DefaultBaudRate;
             DetailStatus = value.ProtocolStatus;
             OnPropertyChanged(nameof(ConnectionSummary));
+            NotifyConnectionReadiness();
         }
     }
 
@@ -162,8 +169,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         get => _selectedSerialPort;
         set
         {
-            if (Set(ref _selectedSerialPort, value))
-                OnPropertyChanged(nameof(ConnectionSummary));
+            if (!Set(ref _selectedSerialPort, value)) return;
+            OnPropertyChanged(nameof(ConnectionSummary));
+            NotifyConnectionReadiness();
         }
     }
 
@@ -175,7 +183,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             if (Set(ref _selectedAudioSource, value))
             {
                 OnPropertyChanged(nameof(ConnectionSourceSummary));
-                OnPropertyChanged(nameof(HasNoAudioSource));
+                NotifyConnectionReadiness();
             }
         }
     }
@@ -186,6 +194,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         set
         {
             if (!Set(ref _selectedVisualizer, value)) return;
+            _visualizerSelectionRevision++;
+            SetStudioSavedError(string.Empty);
+            OnPropertyChanged(nameof(StudioPreset));
+            OnPropertyChanged(nameof(StudioSavedLabel));
             if (!IsBuilderPreviewSelected) _visualizerBeforePreview = value;
             OnPropertyChanged(nameof(IsBuilderPreviewSelected));
             OnPropertyChanged(nameof(BuilderPreviewStatus));
@@ -197,13 +209,59 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         }
     }
 
+    public IVisualizer? StudioPreset
+    {
+        get => Visualizers.Contains(SelectedVisualizer) ? SelectedVisualizer : null;
+        set
+        {
+            if (value is null || !Visualizers.Contains(value)) return;
+            // An explicit selection also wins over a file still loading.
+            _visualizerSelectionRevision++;
+            SetStudioSavedError(string.Empty);
+            SelectedVisualizer = value;
+        }
+    }
+
+    public string StudioSavedLabel => !IsBuilderPreviewSelected && SelectedVisualizer is CustomVisualizerRuntime
+        ? SelectedVisualizer.DisplayName : "Choose saved visualizer";
+
+    public string StudioSavedError => _studioSavedError;
+    public bool HasStudioSavedError => _studioSavedError.Length != 0;
+
+    private void SetStudioSavedError(string value)
+    {
+        if (Set(ref _studioSavedError, value, nameof(StudioSavedError)))
+            OnPropertyChanged(nameof(HasStudioSavedError));
+    }
+
+    public async Task PlaySavedVisualizerAsync(SavedVisualizerInfo saved)
+    {
+        var revision = ++_visualizerSelectionRevision;
+        SetStudioSavedError(string.Empty);
+        try
+        {
+            var definition = await Builder.ReadSavedForPlaybackAsync(saved).ConfigureAwait(true);
+            if (revision != _visualizerSelectionRevision) return;
+            if (!Builder.SavedVisualizers.Contains(saved))
+                throw new VisualizerDefinitionException("That saved visualizer is no longer listed.");
+            SelectedVisualizer = new CustomVisualizerRuntime(definition);
+        }
+        catch (VisualizerDefinitionException)
+        {
+            if (revision == _visualizerSelectionRevision)
+                SetStudioSavedError($"Could not play “{saved.Name}”. The saved file may have changed.");
+        }
+    }
+
     public StreamModeOption SelectedStreamMode
     {
         get => _selectedStreamMode;
         set
         {
-            if (Set(ref _selectedStreamMode, value))
-                OnPropertyChanged(nameof(ConnectionSourceSummary));
+            if (!Set(ref _selectedStreamMode, value)) return;
+            OnPropertyChanged(nameof(ConnectionSourceSummary));
+            OnPropertyChanged(nameof(UsesAudio));
+            NotifyConnectionReadiness();
         }
     }
 
@@ -244,7 +302,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
     public string SensitivityLabel => $"{Sensitivity:0}%";
     public string DecayLabel => $"{Decay:0}%";
     public string ConnectionButtonText => _device.IsConnected ? "Disconnect" : "Connect";
-    public bool IsConnectionConfigurationEnabled => !_device.IsConnected;
+    public bool IsConnectionConfigurationEnabled => !IsConnected && !IsConnecting;
+    public bool IsConnecting => ConnectionStatus.StartsWith("Connecting", StringComparison.Ordinal);
+    public bool UsesAudio => SelectedStreamMode.UsesAudio;
     public bool IsConnected => _device.IsConnected;
     public bool IsDisconnected => !_device.IsConnected;
     public bool IsBuilderPreviewSelected => ReferenceEquals(SelectedVisualizer, Builder.Runtime);
@@ -268,8 +328,28 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
 
     public int SetupSectionRow => IsConnected ? 4 : 1;
     public int VisualizerSectionRow => IsConnected ? 1 : 2;
-    public bool HasNoSerialPorts => SerialPorts.Count == 0;
-    public bool HasNoAudioSource => SelectedAudioSource is null;
+    private string? ConnectionBlocker => !SelectedProfile.IsProtocolSupported
+        ? "This cube profile does not support USB output yet."
+        : SelectedSerialPort is null
+            ? SerialPorts.Count == 0
+                ? "Plug in your cube by USB, then refresh the serial ports."
+                : "Select your cube’s serial port."
+            : UsesAudio && SelectedAudioSource is null
+                ? "Refresh and choose an audio output, or choose a hardware test under Output."
+                : null;
+
+    public string ConnectionHint => IsConnecting ? "Connecting to the cube…"
+        : ConnectionBlocker
+            ?? (UsesAudio ? "Ready to send the visualizer to your cube." : "Ready to test the cube without audio.");
+
+    public bool HasConnectionError =>
+        ConnectionStatus.Contains("failed", StringComparison.OrdinalIgnoreCase);
+
+    private void NotifyConnectionReadiness()
+    {
+        OnPropertyChanged(nameof(ConnectionHint));
+        ToggleConnectionCommand.RaiseCanExecuteChanged();
+    }
     public string ConnectionStateLabel => ConnectionStatus switch
     {
         var status when status.StartsWith("Connected", StringComparison.Ordinal) => "Connected",
@@ -288,9 +368,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         get => _connectionStatus;
         private set
         {
-            if (Set(ref _connectionStatus, value))
-                OnPropertyChanged(nameof(ConnectionStateLabel));
+            if (!Set(ref _connectionStatus, value)) return;
+            OnPropertyChanged(nameof(ConnectionStateLabel));
+            OnPropertyChanged(nameof(HasConnectionError));
+            OnPropertyChanged(nameof(IsConnecting));
+            OnPropertyChanged(nameof(IsConnectionConfigurationEnabled));
+            NotifyConnectionReadiness();
         }
+    }
+
+    public string ConnectionErrorDetail
+    {
+        get => _connectionErrorDetail;
+        private set => Set(ref _connectionErrorDetail, value);
     }
 
     public string AudioStatus
@@ -346,6 +436,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         await Builder.InitializeAsync().ConfigureAwait(true);
         var settings = await _settingsStore.LoadAsync().ConfigureAwait(false);
         await Dispatcher.UIThread.InvokeAsync(() => ApplySettings(settings));
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var matched = Builder.SavedVisualizers.Where(item => $"custom:{item.Id}" == settings.SelectedVisualizerId).Take(2).ToArray();
+            if (matched.Length == 1) await PlaySavedVisualizerAsync(matched[0]).ConfigureAwait(true);
+        });
         await RefreshAudioSourcesAsync(settings.SelectedAudioSourceId).ConfigureAwait(false);
     }
 
@@ -366,6 +461,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             var sources = await _audioFactory.GetSourcesAsync().ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                // A refresh started before Connect must not change the active session’s input.
+                if (!IsConnectionConfigurationEnabled) return;
                 AudioSources.Clear();
                 foreach (var source in sources) AudioSources.Add(source);
                 SelectedAudioSource = AudioSourceSelection.SelectPreferred(
@@ -418,8 +515,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         var selectedPath = preferredPath ?? SelectedSerialPort?.Path;
         SerialPorts.Clear();
         foreach (var port in SerialPortDiscovery.GetPorts()) SerialPorts.Add(port);
-        OnPropertyChanged(nameof(HasNoSerialPorts));
         SelectedSerialPort = SelectPreferredSerialPort(SerialPorts, selectedPath);
+        NotifyConnectionReadiness();
         if (SerialPorts.Count == 0 && !_device.IsConnected)
             DetailStatus = $"{SelectedProfile.ProtocolStatus}{Environment.NewLine}No serial cube was detected. Check USB and permissions.";
     }
@@ -432,38 +529,31 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             return;
         }
 
-        if (!SelectedProfile.IsProtocolSupported)
+        if (IsConnecting) return;
+        if (ConnectionBlocker is { } blocker)
         {
-            DetailStatus = SelectedProfile.ProtocolStatus;
-            UserStatus = SelectedProfile.ProtocolStatus;
-            return;
-        }
-        if (SelectedSerialPort is null)
-        {
-            DetailStatus = "Select a serial port before connecting.";
-            UserStatus = DetailStatus;
-            return;
-        }
-        var streamMode = SelectedStreamMode;
-        if (streamMode.UsesAudio && SelectedAudioSource is null)
-        {
-            DetailStatus = "Select an audio source before connecting.";
-            UserStatus = DetailStatus;
+            DetailStatus = blocker;
+            UserStatus = blocker;
             return;
         }
 
+        // A discovery operation that was already in flight can update the selectors.
+        // Keep this connection attempt on the choices visible when Connect was pressed.
+        var serialPort = SelectedSerialPort!;
+        var audioSource = SelectedAudioSource;
+        var streamMode = SelectedStreamMode;
         try
         {
             ConnectionStatus = "Connecting…";
             UserStatus = "Connecting to the LED cube…";
             SelectedBaudRate = SettingsSelection.ResolveBaudRateForProfile(
                 SelectedProfile, GeneralBaudRates, SelectedBaudRate);
-            await _device.ConnectAsync(SelectedSerialPort.Path, SelectedBaudRate).ConfigureAwait(true);
+            await _device.ConnectAsync(serialPort.Path, SelectedBaudRate).ConfigureAwait(true);
             ResetDiagnostics();
             ResetAudioPipelineDiagnostics(streamMode.UsesAudio);
             if (streamMode.UsesAudio)
             {
-                _capture = _audioFactory.Create(SelectedAudioSource!);
+                _capture = _audioFactory.Create(audioSource!);
                 _capture.DataAvailable += CaptureOnDataAvailable;
                 _capture.StatusChanged += CaptureOnStatusChanged;
                 await _capture.StartAsync().ConfigureAwait(true);
@@ -476,7 +566,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             var session = new RenderSession(streamMode, cancellation, RenderLoopAsync(streamMode, cancellation.Token));
             _renderSession = session;
             _ = NotifyWhenStreamEndsAsync(session);
-            ConnectionStatus = $"Connected to {SelectedSerialPort.DisplayName} at {SelectedBaudRate} 8N1";
+            ConnectionStatus = $"Connected to {serialPort.DisplayName} at {SelectedBaudRate} 8N1";
             DetailStatus = streamMode.UsesAudio
                 ? $"Streaming {SelectedVisualizer.DisplayName} to {SelectedProfile.Name}. Visualizer and response controls update live."
                 : $"Continuously streaming {streamMode.Name} to {SelectedProfile.Name}; no audio/FFT path is active.";
@@ -488,9 +578,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         catch (Exception exception)
         {
             await DisconnectAsync().ConfigureAwait(true);
-            ConnectionStatus = "Connection failed";
+            ConnectionErrorDetail = exception.Message;
             DetailStatus = exception.Message;
-            UserStatus = "Could not connect to the LED cube. Check the connection and try again.";
+            UserStatus = "Could not connect to the LED cube.";
+            ConnectionStatus = "Connection failed";
             DeviceSetupExpanded = true;
         }
         NotifyConnectionPresentation();
@@ -562,6 +653,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
                 var now = clock.Elapsed;
+                if (streamMode.IsLayerSweep) RgbLayerSweep.Draw(scene, now);
                 AudioAnalysisSnapshot? renderedAnalysis = null;
                 string? renderedVisualizerName = null;
                 if (streamMode.UsesAudio)
@@ -650,6 +742,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         OnPropertyChanged(nameof(SetupSectionRow));
         OnPropertyChanged(nameof(VisualizerSectionRow));
         OnPropertyChanged(nameof(BuilderPreviewStatus));
+        NotifyConnectionReadiness();
     }
 
     private async Task NotifyWhenStreamEndsAsync(RenderSession session)
@@ -678,17 +771,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         {
             if (_activePipelineFrame is { } frame)
             {
-                if (frame.SecondWriteCompletedTimestamp == 0)
-                    frame.SecondWriteCompletedTimestamp = args.CompletedTimestamp;
+                if (frame.LastWriteCompletedTimestamp == 0)
+                    frame.LastWriteCompletedTimestamp = args.CompletedTimestamp;
                 _lastCompletedPipelineFrame = frame;
                 if (frame.Audio.AudioDataTimestamp > 0 && frame.FirstWriteStartedTimestamp > 0)
                 {
                     _frameTimingWindow.Add(
-                        frame.SecondWriteCompletedTimestamp,
+                        frame.LastWriteCompletedTimestamp,
                         PipelineClock.Elapsed(frame.Audio.AudioDataTimestamp,
-                            frame.SecondWriteCompletedTimestamp).TotalMilliseconds,
+                            frame.LastWriteCompletedTimestamp).TotalMilliseconds,
                         PipelineClock.Elapsed(frame.FirstWriteStartedTimestamp,
-                            frame.SecondWriteCompletedTimestamp).TotalMilliseconds);
+                            frame.LastWriteCompletedTimestamp).TotalMilliseconds);
                 }
                 _activePipelineFrame = null;
             }
@@ -704,11 +797,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         {
             if (_activePipelineFrame is { } frame)
             {
-                frame.SerialWriteCount++;
-                if (frame.SerialWriteCount == 1)
+                if (frame.FirstWriteStartedTimestamp == 0)
                     frame.FirstWriteStartedTimestamp = args.StartedTimestamp;
-                if (frame.SerialWriteCount == 2)
-                    frame.SecondWriteCompletedTimestamp = args.CompletedTimestamp;
+                frame.LastWriteCompletedTimestamp = args.CompletedTimestamp;
             }
         }
         var interval = args.IntervalSincePreviousWrite is { } elapsed
@@ -739,7 +830,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         var cadence = SelectedProfile.FrameSchedulerInterval is { } interval
             ? 1 / interval.TotalSeconds
             : 20;
-        AppendDiagnostic($"diagnostic counters reset; expected frame size 394 bytes and target cadence {cadence:0.0} FPS");
+        AppendDiagnostic($"diagnostic counters reset for {SelectedProfile.Name}; target cadence {cadence:0.0} FPS");
     }
 
     private void ResetAudioPipelineDiagnostics(bool enabled)
@@ -863,7 +954,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             headline + Environment.NewLine +
             rollingSummary + Environment.NewLine +
             frameTimingSummary + Environment.NewLine +
-            $"Transport: {SelectedBaudRate} 8N1, profile-validated optimized pacing; " +
+            $"Transport: {SelectedBaudRate} 8N1, {SelectedProfile.Name}; " +
             $"scheduler={(SelectedProfile.FrameSchedulerInterval ?? TimeSpan.FromMilliseconds(50)).TotalMilliseconds:0} ms; " +
             $"serial errors={serialErrors}{Environment.NewLine}" +
             $"Audio pipeline: {visualizerName} ({seconds:0.000} s diagnostic window){Environment.NewLine}" +
@@ -894,7 +985,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
     private static string FormatPipelineLatency(FramePipelineTrace? frame)
     {
         if (frame is null || frame.Audio.SnapshotPublishedTimestamp == 0 ||
-            frame.SecondWriteCompletedTimestamp == 0)
+            frame.LastWriteCompletedTimestamp == 0)
             return "End-to-end latency: waiting for a fully traced audio frame.";
 
         static double Ms(long start, long end) => PipelineClock.Elapsed(start, end).TotalMilliseconds;
@@ -907,8 +998,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
                $"render={Ms(frame.VisualizerStartedTimestamp, frame.SceneCompletedTimestamp):0.0}; " +
                $"scene→encode={Ms(frame.SceneCompletedTimestamp, frame.FrameEncodedTimestamp):0.0}; " +
                $"encode→write1={Ms(frame.FrameEncodedTimestamp, frame.FirstWriteStartedTimestamp):0.0}; " +
-               $"serial write1→write2 done={Ms(frame.FirstWriteStartedTimestamp, frame.SecondWriteCompletedTimestamp):0.0}; " +
-               $"total audio age={Ms(audio.AudioDataTimestamp, frame.SecondWriteCompletedTimestamp):0.0}";
+               $"serial frame send={Ms(frame.FirstWriteStartedTimestamp, frame.LastWriteCompletedTimestamp):0.0}; " +
+               $"total audio age={Ms(audio.AudioDataTimestamp, frame.LastWriteCompletedTimestamp):0.0}";
     }
 
     private void LogRatesIfDue(bool force = false)
@@ -973,8 +1064,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
         public long SceneCompletedTimestamp { get; set; }
         public long FrameEncodedTimestamp { get; set; }
         public long FirstWriteStartedTimestamp { get; set; }
-        public long SecondWriteCompletedTimestamp { get; set; }
-        public int SerialWriteCount { get; set; }
+        public long LastWriteCompletedTimestamp { get; set; }
     }
 
     public async ValueTask DisposeAsync()
@@ -1004,7 +1094,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged, IAsyncDisposab
             SelectedSerialPath = SelectedSerialPort?.Path,
             BaudRate = SelectedBaudRate,
             SelectedAudioSourceId = SelectedAudioSource?.Id,
-            SelectedVisualizerId = SelectedVisualizer.Id,
+            SelectedVisualizerId = (IsBuilderPreviewSelected ? _visualizerBeforePreview : SelectedVisualizer).Id,
             Sensitivity = Sensitivity,
             Decay = Decay,
             DiagnosticsVisible = DiagnosticsVisible

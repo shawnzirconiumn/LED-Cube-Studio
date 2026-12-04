@@ -11,6 +11,7 @@ public sealed class SpectrumAnalyzer
     public const int FftSize = 2048;
     public const int HopSize = FftSize / 2;
     public const int BandCount = 8;
+    public const int BuilderThreeBandCount = 3;
 
     private const double NoiseFloorDb = -72;
     private const double DynamicRangeDb = 60;
@@ -23,6 +24,8 @@ public sealed class SpectrumAnalyzer
     private readonly double[] _smoothedLeft = new double[BandCount];
     private readonly double[] _smoothedRight = new double[BandCount];
     private readonly double[] _smoothedCombined = new double[BandCount];
+    private readonly double[] _builderSpectrum = new double[BandCount];
+    private readonly double[] _builderThreeBandSpectrum = new double[BuilderThreeBandCount];
     private int _writeIndex;
     private int _collected;
     private int _sinceTransform;
@@ -60,14 +63,10 @@ public sealed class SpectrumAnalyzer
             ? buffer.AudioDataTimestamp
             : captureReceivedTimestamp;
 
-        double leftSquares = 0;
-        double rightSquares = 0;
         for (var i = 0; i < count; i++)
         {
             var left = Math.Clamp(buffer.Left[i], -1, 1);
             var right = Math.Clamp(buffer.Right[i], -1, 1);
-            leftSquares += left * left;
-            rightSquares += right * right;
             _leftSamples[_writeIndex] = left;
             _rightSamples[_writeIndex] = right;
             _writeIndex = (_writeIndex + 1) % FftSize;
@@ -78,7 +77,7 @@ public sealed class SpectrumAnalyzer
                 if (_collected == FftSize)
                 {
                     _sinceTransform = 0;
-                    AnalyzeWindow(buffer.SampleRate, Math.Sqrt(leftSquares / count), Math.Sqrt(rightSquares / count),
+                    AnalyzeWindow(buffer.SampleRate,
                         WindowCenterTimestamp(audioDataEndTimestamp, i, count, buffer.SampleRate),
                         captureReceivedTimestamp, analyzerSubmittedTimestamp);
                 }
@@ -86,24 +85,28 @@ public sealed class SpectrumAnalyzer
             else if (++_sinceTransform >= HopSize)
             {
                 _sinceTransform -= HopSize;
-                AnalyzeWindow(buffer.SampleRate, Math.Sqrt(leftSquares / count), Math.Sqrt(rightSquares / count),
+                AnalyzeWindow(buffer.SampleRate,
                     WindowCenterTimestamp(audioDataEndTimestamp, i, count, buffer.SampleRate),
                     captureReceivedTimestamp, analyzerSubmittedTimestamp);
             }
         }
     }
 
-    private void AnalyzeWindow(int sampleRate, double leftRms, double rightRms,
+    private void AnalyzeWindow(int sampleRate,
         long audioDataTimestamp, long captureReceivedTimestamp, long analyzerSubmittedTimestamp)
     {
         var left = new Complex[FftSize];
         var right = new Complex[FftSize];
         double windowSquares = 0;
+        double leftSquares = 0;
+        double rightSquares = 0;
         for (var i = 0; i < FftSize; i++)
         {
             var source = (_writeIndex + i) % FftSize;
             var window = 0.5 * (1 - Math.Cos(2 * Math.PI * i / (FftSize - 1)));
             windowSquares += window * window;
+            leftSquares += (double)_leftSamples[source] * _leftSamples[source];
+            rightSquares += (double)_rightSamples[source] * _rightSamples[source];
             left[i] = new Complex(_leftSamples[source] * window, 0);
             right[i] = new Complex(_rightSamples[source] * window, 0);
         }
@@ -115,30 +118,48 @@ public sealed class SpectrumAnalyzer
         var leftLevels = new double[BandCount];
         var rightLevels = new double[BandCount];
         var combined = new double[BandCount];
+        Span<double> bandAmplitudes = stackalloc double[BandCount];
+        Span<double> threeBandPowers = stackalloc double[BuilderThreeBandCount];
+        threeBandPowers.Clear();
 
         for (var band = 0; band < BandCount; band++)
         {
             var firstBin = Math.Min(FftSize / 2, Math.Max(1, (int)Math.Ceiling(BandEdges[band] / binWidth)));
-            var lastBin = Math.Min(FftSize / 2, Math.Max(firstBin + 1,
-                (int)Math.Ceiling(BandEdges[band + 1] / binWidth)));
-            var leftPower = CalculatePower(left, firstBin, lastBin, scale);
-            var rightPower = CalculatePower(right, firstBin, lastBin, scale);
+            var lastBin = Math.Min(FftSize / 2, (int)Math.Ceiling(BandEdges[band + 1] / binWidth));
+            // Keep the fine bands' historical fallback for ranges too narrow to resolve.
+            var fineLastBin = Math.Min(FftSize / 2, Math.Max(firstBin + 1, lastBin));
+            var leftPower = CalculatePower(left, firstBin, fineLastBin, scale);
+            var rightPower = CalculatePower(right, firstBin, fineLastBin, scale);
             leftLevels[band] = PowerToLevel(leftPower);
             rightLevels[band] = PowerToLevel(rightPower);
-            combined[band] = PowerToLevel((leftPower + rightPower) * 0.5);
+            var power = (leftPower + rightPower) * 0.5;
+            combined[band] = PowerToLevel(power);
+            bandAmplitudes[band] = Math.Sqrt(power);
+
+            // An empty FFT range contributes no energy to a broad band, even if the fine band borrowed a bin.
+            if (firstBin < lastBin)
+            {
+                var group = band switch { < 2 => 0, < 6 => 1, _ => 2 };
+                threeBandPowers[group] += power;
+            }
         }
+
+        Span<double> threeBandAmplitudes = stackalloc double[BuilderThreeBandCount];
+        for (var i = 0; i < threeBandAmplitudes.Length; i++)
+            threeBandAmplitudes[i] = Math.Sqrt(threeBandPowers[i]);
 
         var bassPower = (CalculateFrequencyPower(left, binWidth, scale, 50, 180) +
                          CalculateFrequencyPower(right, binWidth, scale, 50, 180)) * 0.5;
         var fftCompletedTimestamp = PipelineClock.GetTimestamp();
-        Publish(leftLevels, rightLevels, combined, bassPower, leftRms, rightRms,
+        Publish(leftLevels, rightLevels, combined, bandAmplitudes, threeBandAmplitudes, bassPower,
+            Math.Sqrt(leftSquares / FftSize), Math.Sqrt(rightSquares / FftSize),
             new AudioPipelineTiming(audioDataTimestamp, captureReceivedTimestamp,
                 analyzerSubmittedTimestamp, fftCompletedTimestamp, 0),
             TimeSpan.FromSeconds(HopSize / (double)sampleRate));
     }
 
-    private void Publish(double[] left, double[] right, double[] combined, double bassPower,
-        double leftRms, double rightRms, AudioPipelineTiming pipelineTiming,
+    private void Publish(double[] left, double[] right, double[] combined, ReadOnlySpan<double> bandAmplitudes,
+        ReadOnlySpan<double> threeBandAmplitudes, double bassPower, double leftRms, double rightRms, AudioPipelineTiming pipelineTiming,
         TimeSpan nominalUpdateInterval)
     {
         _bassFast = _bassFast == 0 ? bassPower : _bassFast * 0.72 + bassPower * 0.28;
@@ -163,12 +184,18 @@ public sealed class SpectrumAnalyzer
             releaseElapsed = nominalUpdateInterval;
         _lastSmoothingAudioTimestamp = pipelineTiming.AudioDataTimestamp;
         var release = ReleaseCoefficient(DecayPercent, releaseElapsed);
+        var builderAttack = HalfLifeCoefficient(25, releaseElapsed);
+        var decayPosition = Math.Clamp(DecayPercent, 0, 100) / 100d;
+        var builderRelease = HalfLifeCoefficient(250 * Math.Pow(75d / 250, decayPosition), releaseElapsed);
         for (var i = 0; i < BandCount; i++)
         {
             _smoothedLeft[i] = Smooth(_smoothedLeft[i], left[i], release);
             _smoothedRight[i] = Smooth(_smoothedRight[i], right[i], release);
             _smoothedCombined[i] = Smooth(_smoothedCombined[i], combined[i], release);
+            _builderSpectrum[i] = Smooth(_builderSpectrum[i], bandAmplitudes[i], builderRelease, builderAttack);
         }
+        for (var i = 0; i < BuilderThreeBandCount; i++)
+            _builderThreeBandSpectrum[i] = Smooth(_builderThreeBandSpectrum[i], threeBandAmplitudes[i], builderRelease, builderAttack);
 
         var publishedTimestamp = PipelineClock.GetTimestamp();
         var snapshot = new AudioAnalysisSnapshot(
@@ -179,7 +206,9 @@ public sealed class SpectrumAnalyzer
             _smoothedCombined.Skip(5).Take(3).Average(), beat, _beatEnvelope, now)
         {
             PipelineTiming = pipelineTiming with { SnapshotPublishedTimestamp = publishedTimestamp },
-            SensitivityPercent = Math.Clamp(SensitivityPercent, 0, 200)
+            SensitivityPercent = Math.Clamp(SensitivityPercent, 0, 200),
+            BuilderSpectrum = (double[])_builderSpectrum.Clone(),
+            BuilderThreeBandSpectrum = (double[])_builderThreeBandSpectrum.Clone()
         };
         lock (_sync) _latest = snapshot;
         SnapshotAvailable?.Invoke(this, snapshot);
@@ -192,8 +221,11 @@ public sealed class SpectrumAnalyzer
         return Math.Clamp(normalized * Math.Clamp(SensitivityPercent, 0, 200) / 100.0, 0, 1);
     }
 
-    private static double Smooth(double previous, double current, double release) =>
-        previous + (current - previous) * (current >= previous ? 0.65 : release);
+    private static double Smooth(double previous, double current, double release, double attack = 0.65) =>
+        previous + (current - previous) * (current >= previous ? attack : release);
+
+    private static double HalfLifeCoefficient(double halfLifeMilliseconds, TimeSpan elapsed) =>
+        1 - Math.Exp(-Math.Log(2) * elapsed.TotalMilliseconds / halfLifeMilliseconds);
 
     public static TimeSpan ReleaseHalfLife(int decayPercent)
     {

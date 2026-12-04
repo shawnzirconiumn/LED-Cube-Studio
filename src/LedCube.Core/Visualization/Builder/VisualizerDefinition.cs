@@ -16,6 +16,8 @@ public sealed class VisualizerDefinition
 public sealed class LayerDefinition
 {
     public string Name { get; set; } = "Layer";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasCustomName { get; set; }
     public bool Enabled { get; set; } = true;
     public EffectKind Effect { get; set; } = EffectKind.FullVolume;
     public ControlSourceDefinition Source { get; set; } = new();
@@ -23,6 +25,21 @@ public sealed class LayerDefinition
     public ColorMappingDefinition Color { get; set; } = new();
     public TimingDefinition Timing { get; set; } = new();
     public BlendMode Blend { get; set; } = BlendMode.Max;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WaveParameters? Wave { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HelixParameters? Helix { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticleParameters? Particles { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SphereParameters? Sphere { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScannerParameters? Scanner { get; set; }
 }
 
 public sealed class ControlSourceDefinition
@@ -30,6 +47,10 @@ public sealed class ControlSourceDefinition
     public ControlSourceKind Kind { get; set; } = ControlSourceKind.OverallLevel;
     public double Constant { get; set; } = 1;
     public int Band { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public FrequencyBandLayout BandLayout { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ThreeBand { get; set; }
     public double Frequency { get; set; } = 1;
     public double Phase { get; set; }
     public double ReactionStrength { get; set; } = 1;
@@ -73,10 +94,13 @@ public sealed record RgbColorDefinition
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum EffectKind { FullVolume, Plane, SpectrumColumns, Pulse, Rain }
+public enum EffectKind { FullVolume, Plane, SpectrumColumns, Pulse, Rain, Wave, Helix, Particles, Sphere, Scanner }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ControlSourceKind { Constant, OverallLevel, AudioBand, BeatTrigger, Oscillator }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum FrequencyBandLayout { EightBands, ThreeBands }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ColorMappingKind { Fixed, Gradient, Rainbow }

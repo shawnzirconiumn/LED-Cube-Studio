@@ -26,7 +26,7 @@ public static class DeviceProfiles
             RestrictBaudToDefault: true),
         new("rgb-8x8x32", "8x8x32 RGB", 8, 8, 32, DeviceCapabilities.Rgb, 115200,
             AxisOrientation.Identity, null,
-            "Unsupported: firmware and packet layout must be inspected before an encoder is added."),
+            "No live 8×8×32 connection yet. The stock demo uses different serial commands; a compatible live-frame receiver is needed."),
         new("mono-16x16x16", "16x16x16 Mono", 16, 16, 16, DeviceCapabilities.MonochromeIntensity,
             115200, AxisOrientation.Identity, null,
             "Unsupported: firmware and packet layout must be inspected before an encoder is added.")

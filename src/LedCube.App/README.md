@@ -27,7 +27,7 @@ Basic selections and response settings are stored as JSON in the platform applic
 
 ## Development diagnostics
 
-Choose **Hardware test: solid red** (or green/blue) in the stream-mode selector before connecting. In this mode the app does not create an audio capture or run the FFT/visualizer. It continuously encodes and sends the same full-cube color at the profile's validated cadence (approximately 18.2 FPS for the 8x8x8 RGB cube).
+Choose **Hardware test: RGB layer sweep** under **Output** before connecting. Three colored corner LEDs climb the cube to show channel, orientation, and layer order. Solid red/green/blue modes are also available for a full-cube check when the power supply is suitable. None of the hardware tests needs an audio source. Output uses the selected profile's cadence (approximately 18.2 FPS for the 8×8×8 RGB cube).
 
 Expand **Diagnostics** to see the temporary hardware and audio-pipeline telemetry. Normal startup keeps this section collapsed. Its visibility is remembered between sessions.
 

@@ -18,10 +18,17 @@ public sealed partial class App : Application
             var viewModel = new MainWindowViewModel();
             var mainWindow = new MainWindow { DataContext = viewModel };
             var shutdownReady = false;
+            var discardApproved = false;
+            viewModel.Builder.CloseApproved += () => { discardApproved = true; mainWindow.Close(); };
             mainWindow.Closing += async (_, eventArgs) =>
             {
                 if (shutdownReady) return;
                 eventArgs.Cancel = true;
+                if (!discardApproved && !viewModel.Builder.RequestClose())
+                {
+                    mainWindow.ShowBuilderPrompt();
+                    return;
+                }
                 shutdownReady = true;
                 try
                 {

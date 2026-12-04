@@ -21,4 +21,8 @@ public sealed record AudioAnalysisSnapshot(
 
     public AudioPipelineTiming PipelineTiming { get; init; }
     public int SensitivityPercent { get; init; } = 100;
+    // Band amplitudes before display normalization or the Studio sensitivity gain.
+    public IReadOnlyList<double>? BuilderSpectrum { get; init; }
+    // Bass (50–200 Hz), Mids (200–3200 Hz), and Treble (3200–12800 Hz), in the same amplitude units.
+    public IReadOnlyList<double>? BuilderThreeBandSpectrum { get; init; }
 }

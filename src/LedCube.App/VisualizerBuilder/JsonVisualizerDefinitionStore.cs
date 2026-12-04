@@ -3,7 +3,7 @@ using LedCube.Core.Visualization.Builder;
 
 namespace LedCube.App.VisualizerBuilder;
 
-public sealed record SavedVisualizerInfo(string Name, string Path)
+public sealed record SavedVisualizerInfo(string Name, string Path, string Id)
 {
     public override string ToString() => Name;
 }
@@ -14,8 +14,8 @@ public sealed class JsonVisualizerDefinitionStore
 
     public JsonVisualizerDefinitionStore(string? directory = null)
     {
-        _directory = directory ?? Path.Combine(
-            Path.GetDirectoryName(JsonApplicationSettingsStore.GetDefaultPath())!, "visualizers");
+        _directory = Path.GetFullPath(directory ?? Path.Combine(
+            Path.GetDirectoryName(JsonApplicationSettingsStore.GetDefaultPath())!, "visualizers"));
     }
 
     public string DirectoryPath => _directory;
@@ -31,8 +31,9 @@ public sealed class JsonVisualizerDefinitionStore
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) continue;
                     var definition = await LoadAsync(path, cancellationToken).ConfigureAwait(false);
-                    result.Add(new SavedVisualizerInfo(definition.Name, path));
+                    result.Add(new SavedVisualizerInfo(definition.Name, path, definition.Id));
                 }
                 catch (VisualizerDefinitionException) { }
                 catch (IOException) { }
@@ -60,6 +61,27 @@ public sealed class JsonVisualizerDefinitionStore
         }
     }
 
+    public async Task DeleteAsync(SavedVisualizerInfo saved)
+    {
+        EnsureManagedPath(saved.Path);
+        var file = new FileInfo(saved.Path);
+        if (!file.Exists || file.LinkTarget is not null || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("The saved visualizer is no longer a regular file.");
+        for (var dir = file.Directory; dir is not null; dir = dir.Parent)
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Cannot delete through a linked directory.");
+
+        var json = await File.ReadAllTextAsync(file.FullName).ConfigureAwait(false);
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        var root = parsed.RootElement;
+        if (!root.TryGetProperty("id", out var id) || id.GetString() != saved.Id ||
+            !root.TryGetProperty("name", out var name) || name.GetString() != saved.Name ||
+            !root.TryGetProperty("layers", out _) || !root.TryGetProperty("schemaVersion", out _))
+            throw new IOException("The saved visualizer's identity has changed.");
+        VisualizerDefinitionValidator.ThrowIfInvalid(VisualizerDefinitionSerializer.Deserialize(json));
+        file.Delete();
+    }
+
     public async Task<string> SaveAsync(VisualizerDefinition definition, string? existingPath = null,
         CancellationToken cancellationToken = default)
     {
@@ -69,7 +91,9 @@ public sealed class JsonVisualizerDefinitionStore
         Directory.CreateDirectory(_directory);
         var path = existingPath;
         EnsureManagedPath(path);
-        return await WriteAsync(definition, path, cancellationToken).ConfigureAwait(false);
+        if ((await LoadAsync(path, cancellationToken).ConfigureAwait(false)).Id != definition.Id)
+            throw new IOException("The saved visualizer has been replaced.");
+        return await WriteAsync(definition, path, true, cancellationToken, requireExisting: true).ConfigureAwait(false);
     }
 
     public async Task<string> SaveAsAsync(VisualizerDefinition definition, string name, bool overwrite,
@@ -80,7 +104,7 @@ public sealed class JsonVisualizerDefinitionStore
         var path = PathForName(name);
         if (File.Exists(path) && !overwrite)
             throw new VisualizerFileExistsException(Path.GetFileName(path));
-        return await WriteAsync(definition, path, cancellationToken).ConfigureAwait(false);
+        return await WriteAsync(definition, path, overwrite, cancellationToken).ConfigureAwait(false);
     }
 
     public string PathForName(string name)
@@ -91,15 +115,16 @@ public sealed class JsonVisualizerDefinitionStore
         return Path.Combine(_directory, $"{slug}.json");
     }
 
-    private static async Task<string> WriteAsync(VisualizerDefinition definition, string path,
-        CancellationToken cancellationToken)
+    private static async Task<string> WriteAsync(VisualizerDefinition definition, string path, bool overwrite,
+        CancellationToken cancellationToken, bool requireExisting = false)
     {
         var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
             await File.WriteAllTextAsync(temporaryPath, VisualizerDefinitionSerializer.Serialize(definition), cancellationToken)
                 .ConfigureAwait(false);
-            File.Move(temporaryPath, path, true);
+            if (requireExisting) File.Replace(temporaryPath, path, null);
+            else File.Move(temporaryPath, path, overwrite);
             return path;
         }
         finally
@@ -110,10 +135,12 @@ public sealed class JsonVisualizerDefinitionStore
 
     private void EnsureManagedPath(string path)
     {
-        var root = Path.GetFullPath(_directory) + Path.DirectorySeparatorChar;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_directory));
         var fullPath = Path.GetFullPath(path);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!fullPath.StartsWith(root, comparison))
+        if (!string.Equals(Path.GetDirectoryName(fullPath), root, comparison) ||
+            !string.Equals(Path.GetExtension(fullPath), ".json", comparison) ||
+            !string.Equals(fullPath, path, comparison))
             throw new VisualizerDefinitionException("Visualizer files must be inside the application's visualizers directory.");
     }
 }
