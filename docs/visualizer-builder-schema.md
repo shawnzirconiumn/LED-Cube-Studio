@@ -30,9 +30,11 @@ curve and burst decisions. Spectrum Columns keeps the legacy spectrum for its
 underlying column heights during normal rendering.
 
 At 0%, reactive brightness goes to zero. Geometry-driven Wave, Helix, and
-Sphere keep their configured animation, and Rain and continuous Particles keep
-their configured density. These automatic effects fade into the calibrated
-audio response from 0% to 25% strength. Pulse adds no audio-driven pulse,
+Sphere keep their configured animation and blend into the calibrated audio
+response from 0% to 100% strength. With Music Loudness, Frequency Band, or
+Beat, Rain draws no drops at 0% or when the selected signal has decayed to
+zero. Continuous audio-driven Particles likewise stay dark at 0% or in
+silence. Constant and Automatic Pulse still run independently of audio. Pulse adds no audio-driven pulse,
 Spectrum Columns stays at its zero-height base slice, and Beat-triggered
 Particles emit no bursts. Studio Sensitivity at 0% still mutes output globally.
 

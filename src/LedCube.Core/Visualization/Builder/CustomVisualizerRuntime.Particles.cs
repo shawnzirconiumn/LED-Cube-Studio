@@ -55,8 +55,12 @@ public sealed partial class CustomVisualizerRuntime
         {
             var target = new OrientedScene(scene, Definition.Spatial.Axis);
             var elapsed = frame.Elapsed.TotalSeconds;
-            var input = _burst is null ? AnimatedGeometrySource(audio, frame) : Source(audio, frame);
-            var count = (int)Math.Ceiling(Capacity * Definition.Spatial.Density * input);
+            var input = Source(audio, frame);
+            var desiredCount = Capacity * Definition.Spatial.Density * input;
+            // Continuous audio density starts at zero. Round to the nearest slot
+            // so an arbitrarily small input does not create a persistent particle.
+            var count = Definition.Source.Kind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand
+                ? (int)Math.Round(desiredCount) : (int)Math.Ceiling(desiredCount);
             if (_burst is { } burst)
             {
                 UpdateBursts(burst, audio, elapsed, count);

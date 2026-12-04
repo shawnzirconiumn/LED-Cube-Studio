@@ -30,7 +30,7 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
     {
         try
         {
-            var next = Compile(definition);
+            var next = Compile(definition, Volatile.Read(ref _compiled));
             Volatile.Write(ref _compiled, next);
             Volatile.Write(ref _id, $"custom:{definition.Id}");
             Volatile.Write(ref _displayName, definition.Name);
@@ -48,18 +48,39 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
     public void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame) =>
         Volatile.Read(ref _compiled).Render(scene, audio, frame);
 
-    private static CompiledDefinition Compile(VisualizerDefinition definition)
+    private static CompiledDefinition Compile(VisualizerDefinition definition, CompiledDefinition? previous = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         VisualizerDefinitionValidator.ThrowIfInvalid(definition);
         // Runtime layers own an immutable snapshot so an incomplete editor mutation cannot
         // leak into the last successfully compiled output.
         var snapshot = VisualizerDefinitionSerializer.Deserialize(VisualizerDefinitionSerializer.Serialize(definition));
-        return new CompiledDefinition(snapshot.Layers.Where(layer => layer.Enabled).Select(CompiledLayer.Create).ToArray());
+        return new CompiledDefinition(snapshot, previous);
     }
 
-    private sealed class CompiledDefinition(CompiledLayer[] layers)
+    private sealed class CompiledDefinition
     {
+        private readonly string _documentId;
+        private readonly (string? Key, CompiledLayer? Layer)[] _slots;
+
+        public CompiledDefinition(VisualizerDefinition snapshot, CompiledDefinition? previous)
+        {
+            _documentId = snapshot.Id;
+            _slots = new (string?, CompiledLayer?)[snapshot.Layers.Count];
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                var layer = snapshot.Layers[i];
+                if (!layer.Enabled) continue;
+                // Only stateful effects need continuity across edits. Compare the
+                // immutable settings at the same document slot, including Strength.
+                string? key = layer.Effect is EffectKind.Pulse or EffectKind.Particles
+                    ? System.Text.Json.JsonSerializer.Serialize(layer, VisualizerDefinitionSerializer.Options) : null;
+                _slots[i] = key != null && previous?._documentId == _documentId &&
+                    i < previous._slots.Length && previous._slots[i].Key == key
+                    ? previous._slots[i] : (key, CompiledLayer.Create(layer));
+            }
+        }
+
         private VoxelScene? _scratch;
 
         public void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
@@ -67,8 +88,9 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
             scene.Clear();
             if (_scratch is null || _scratch.Width != scene.Width || _scratch.Depth != scene.Depth || _scratch.Height != scene.Height)
                 _scratch = new VoxelScene(scene.Width, scene.Depth, scene.Height);
-            foreach (var layer in layers)
+            foreach (var (_, layer) in _slots)
             {
+                if (layer is null) continue;
                 _scratch.Clear();
                 layer.Render(_scratch, audio, frame);
                 Composite(scene, _scratch, layer.Blend);
@@ -109,14 +131,15 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
 
         protected double AnimatedGeometrySource(AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
-            var input = Source(audio, frame);
             var source = Definition.Source;
-            const double fullModulationDepth = .25; // Previously the minimum selectable audio strength.
-            // Fade to automatic motion below the existing calibrated range.
-            return source.ReactionStrength < fullModulationDepth &&
-                source.Kind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger
-                ? 1 + (input - 1) * (source.ReactionStrength / fullModulationDepth)
-                : input;
+            if (source.ReactionStrength >= 1 ||
+                source.Kind is not (ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger))
+                return Source(audio, frame);
+
+            // From 0 to 100%, mix ambient geometry with the calibrated response.
+            // Above 100% the source gain continues to provide extra headroom.
+            var baseline = ControlSourceEvaluator.Evaluate(source, audio, frame.Elapsed, 1);
+            return 1 + (baseline - 1) * source.ReactionStrength;
         }
         protected VoxelColor Color(double position, double source, VisualizationFrame frame,
             double opacity = 1, bool forceSourceIntensity = false) =>
@@ -176,6 +199,8 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
             var modulation = Source(audio, frame);
+            var partialTip = Definition.Source.Kind is ControlSourceKind.OverallLevel or ControlSourceKind.AudioBand;
+            var axisSize = Definition.Spatial.Axis switch { Axis.X => scene.Width, Axis.Y => scene.Depth, _ => scene.Height };
             for (var z = 0; z < scene.Height; z++) for (var y = 0; y < scene.Depth; y++) for (var x = 0; x < scene.Width; x++)
             {
                 var column = Definition.Spatial.Axis == Axis.X ? y : x;
@@ -184,8 +209,16 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
                     Math.Max(0, audio.Spectrum.Count - 1));
                 var level = audio.Spectrum.Count == 0 ? 0 : Math.Clamp(audio.Spectrum[band] * modulation, 0, 1);
                 var height = Coordinate(x, y, z, scene, Definition.Spatial.Axis);
-                if ((Definition.Spatial.Direction > 0 && height <= level) || (Definition.Spatial.Direction < 0 && height >= 1 - level))
-                    scene[x, y, z] = Color(height, 1, frame);
+                if (!partialTip)
+                {
+                    if (Definition.Spatial.Direction > 0 ? height <= level : height >= 1 - level)
+                        scene[x, y, z] = Color(height, 1, frame);
+                    continue;
+                }
+                var slice = Definition.Spatial.Axis switch { Axis.X => x, Axis.Y => y, _ => z };
+                if (Definition.Spatial.Direction < 0) slice = axisSize - 1 - slice;
+                var coverage = Math.Clamp(1 + level * (axisSize - 1) - slice, 0, 1);
+                if (coverage > 0) scene[x, y, z] = Color(height, 1, frame, coverage);
             }
         }
     }
@@ -197,6 +230,17 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
             var input = Source(audio, frame);
+            var music = Definition.Source.Kind is ControlSourceKind.OverallLevel
+                or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger;
+            // Expand the usable upper range of the shared soft knee for shell travel.
+            if (music) input /= 2 - input;
+            if (Definition.Source.Kind == ControlSourceKind.BeatTrigger)
+            {
+                // A detected beat is binary. Let the passage level shape its
+                // excursion without requiring the user to adjust beat detection.
+                var level = double.IsFinite(audio.RawLevel) ? Math.Max(0, audio.RawLevel) : 0;
+                input *= .65 + .35 * level / (level + .05);
+            }
             if (input >= _envelope || Definition.Timing.Decay <= 0) _envelope = input;
             else
             {
@@ -206,12 +250,18 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
             var source = Math.Clamp(_envelope, 0, 1);
             if (source <= .001) return;
             var radius = source * .87;
+            // A half-cell transition gives adjacent rings different intensities as
+            // the radius crosses a voxel. Keep the automatic animation unchanged.
+            var onset = music ? Math.Min(1, source / .1) : 1;
+            var feather = music ? .5 / Math.Max(1, Math.Min(scene.Width, Math.Min(scene.Depth, scene.Height)) - 1) : 0;
             for (var z = 0; z < scene.Height; z++) for (var y = 0; y < scene.Depth; y++) for (var x = 0; x < scene.Width; x++)
             {
                 var dx = Unit(x, scene.Width) - .5; var dy = Unit(y, scene.Depth) - .5; var dz = Unit(z, scene.Height) - .5;
                 var distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                if (Math.Abs(distance - radius) <= Definition.Spatial.Thickness / 2)
-                    scene[x, y, z] = Color(Math.Clamp(distance / .87, 0, 1), 1, frame);
+                var edge = Math.Abs(distance - radius) - Definition.Spatial.Thickness / 2;
+                if (edge > feather) continue;
+                var coverage = music ? Math.Clamp(.5 - edge / (2 * feather), 0, 1) : 1;
+                scene[x, y, z] = Color(Math.Clamp(distance / .87, 0, 1), 1, frame, onset * coverage);
             }
         }
     }
@@ -220,14 +270,17 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
     {
         public override void Render(VoxelScene scene, AudioAnalysisSnapshot audio, VisualizationFrame frame)
         {
-            var source = AnimatedGeometrySource(audio, frame);
+            var source = Source(audio, frame);
             var crossSection = Definition.Spatial.Axis switch
             {
                 Axis.X => scene.Depth * scene.Height,
                 Axis.Y => scene.Width * scene.Height,
                 _ => scene.Width * scene.Depth
             };
-            var count = (int)Math.Ceiling(crossSection * Definition.Spatial.Density * source);
+            var desiredDrops = crossSection * Definition.Spatial.Density * source;
+            var audioDriven = Definition.Source.Kind is ControlSourceKind.OverallLevel
+                or ControlSourceKind.AudioBand or ControlSourceKind.BeatTrigger;
+            var count = audioDriven ? (int)Math.Round(desiredDrops) : (int)Math.Ceiling(desiredDrops);
             var axisSize = Definition.Spatial.Axis switch { Axis.X => scene.Width, Axis.Y => scene.Depth, _ => scene.Height };
             var trailDistance = Math.Min(1, Definition.Timing.Speed * Definition.Timing.Lifetime);
             var trailSamples = Definition.Timing.Speed <= 0
@@ -248,12 +301,20 @@ public sealed partial class CustomVisualizerRuntime : IVisualizer
                     var axisCoordinate = VoxelScene.ScaleCoordinate(travel, axisSize);
                     var opacity = trailSamples <= 1 ? 1 : 1 - trail / (double)trailSamples;
                     var color = Color(travel, 1, frame, opacity);
-                    switch (Definition.Spatial.Axis)
+                    var (x, y, z) = Definition.Spatial.Axis switch
                     {
-                        case Axis.X: scene[axisCoordinate, first, second] = color; break;
-                        case Axis.Y: scene[first, axisCoordinate, second] = color; break;
-                        default: scene[first, second, axisCoordinate] = color; break;
+                        Axis.X => (axisCoordinate, first, second),
+                        Axis.Y => (first, axisCoordinate, second),
+                        _ => (first, second, axisCoordinate)
+                    };
+                    if (audioDriven)
+                    {
+                        // A newly added trail must not dim a drop already visible at this voxel.
+                        var prior = scene[x, y, z];
+                        color = new VoxelColor(Math.Max(prior.R, color.R), Math.Max(prior.G, color.G),
+                            Math.Max(prior.B, color.B), Math.Max(prior.Intensity, color.Intensity));
                     }
+                    scene[x, y, z] = color;
                 }
             }
         }

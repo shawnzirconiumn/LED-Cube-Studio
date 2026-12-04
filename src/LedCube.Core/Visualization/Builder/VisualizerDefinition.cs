@@ -16,6 +16,8 @@ public sealed class VisualizerDefinition
 public sealed class LayerDefinition
 {
     public string Name { get; set; } = "Layer";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasCustomName { get; set; }
     public bool Enabled { get; set; } = true;
     public EffectKind Effect { get; set; } = EffectKind.FullVolume;
     public ControlSourceDefinition Source { get; set; } = new();

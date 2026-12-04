@@ -46,8 +46,6 @@ public sealed class VisualizerBuilderZeroStrengthTests
     [InlineData(EffectKind.Wave)]
     [InlineData(EffectKind.Helix)]
     [InlineData(EffectKind.Sphere)]
-    [InlineData(EffectKind.Rain)]
-    [InlineData(EffectKind.Particles)]
     public void ZeroAndNearZeroKeepIndependentMovementWithoutAudioModulation(EffectKind effect)
     {
         var layer = MakeLayer(effect, audioDrivenIntensity: false);
@@ -57,7 +55,6 @@ public sealed class VisualizerBuilderZeroStrengthTests
 
         foreach (var kind in AudioSources)
         {
-            if (effect == EffectKind.Particles && kind == ControlSourceKind.BeatTrigger) continue;
             layer.Source.Kind = kind;
             layer.Source.ReactionStrength = 0;
             Assert.Equal(constant, Cells(Render(layer, ActiveAudio)));
@@ -69,13 +66,13 @@ public sealed class VisualizerBuilderZeroStrengthTests
     }
 
     [Fact]
-    public void GeometryAtTheFormerMinimumStillUsesTheCalibratedResponse()
+    public void GeometryAtQuarterStrengthMixesQuarterOfTheCalibratedResponse()
     {
         var wave = MakeLayer(EffectKind.Wave, audioDrivenIntensity: false);
         wave.Source.Kind = ControlSourceKind.OverallLevel;
         wave.Source.ReactionStrength = .25;
         var expected = MakeLayer(EffectKind.Wave, audioDrivenIntensity: false);
-        expected.Wave!.Amplitude *= ControlSourceEvaluator.Evaluate(wave.Source, ActiveAudio, Frame(.15).Elapsed);
+        expected.Wave!.Amplitude *= .75 + .25 * ControlSourceEvaluator.Evaluate(new() { Kind = ControlSourceKind.OverallLevel }, ActiveAudio, Frame(.15).Elapsed);
 
         Assert.Equal(Cells(Render(expected, ActiveAudio)), Cells(Render(wave, ActiveAudio)));
     }
@@ -102,6 +99,21 @@ public sealed class VisualizerBuilderZeroStrengthTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 0, 1, 2)]
+    [InlineData(-1, 7, 6, 5)]
+    public void SpectrumLowBandLightsOnlyAFractionOfTheNextRow(int direction, int baseRow, int tip, int beyond)
+    {
+        var layer = MakeLayer(EffectKind.SpectrumColumns, false);
+        layer.Spatial.Direction = direction;
+        layer.Source.Kind = ControlSourceKind.OverallLevel;
+        var audio = AudioAnalysisSnapshot.Silence with { RawLevel = .05, Spectrum = [1d / 7] };
+        var scene = Render(layer, audio);
+        Assert.Equal(VoxelColor.White, scene[0, 0, baseRow]);
+        Assert.InRange((int)scene[0, 0, tip].R, 127, 128);
+        Assert.False(scene[0, 0, beyond].IsLit);
+    }
+
     [Fact]
     public void ZeroStrengthClearsAPulseAndStopsBeatParticlesFromLaunching()
     {
@@ -122,6 +134,29 @@ public sealed class VisualizerBuilderZeroStrengthTests
             runtime.Render(scene, AudioAnalysisSnapshot.Silence, Frame(.295));
             Assert.Equal(0, scene.CountLitVoxels());
         }
+    }
+
+    [Theory]
+    [InlineData(EffectKind.Pulse)]
+    [InlineData(EffectKind.Particles)]
+    public void EditingAnotherLayerPreservesTheActiveTail(EffectKind effect)
+    {
+        var active = MakeLayer(effect, false);
+        active.Source.Kind = ControlSourceKind.BeatTrigger;
+        var other = new LayerDefinition { Enabled = false };
+        var definition = new VisualizerDefinition { Layers = [other, active] };
+        var control = new CustomVisualizerRuntime(definition);
+        var edited = new CustomVisualizerRuntime(definition);
+        var expected = new VoxelScene(8, 8, 8);
+        var actual = new VoxelScene(8, 8, 8);
+        control.Render(expected, ActiveAudio, Frame(.15));
+        edited.Render(actual, ActiveAudio, Frame(.15));
+        other.Color.Brightness = .27;
+        Assert.True(edited.TryUpdate(definition));
+        control.Render(expected, AudioAnalysisSnapshot.Silence, Frame(.205));
+        edited.Render(actual, AudioAnalysisSnapshot.Silence, Frame(.205));
+        Assert.True(expected.CountLitVoxels() > 0);
+        Assert.Equal(Cells(expected), Cells(actual));
     }
 
     [Fact]
@@ -151,6 +186,72 @@ public sealed class VisualizerBuilderZeroStrengthTests
         Assert.True(original.CountLitVoxels() > 0);
         layer.Source.ReactionStrength = 0;
         Assert.Equal(Cells(original), Cells(Render(layer, ActiveAudio)));
+    }
+
+    [Theory]
+    [InlineData(EffectKind.Particles, 0)]
+    [InlineData(EffectKind.Particles, 3)]
+    [InlineData(EffectKind.Particles, 8)]
+    [InlineData(EffectKind.Rain, 0)]
+    [InlineData(EffectKind.Rain, 3)]
+    [InlineData(EffectKind.Rain, 8)]
+    public void ContinuousDensityFollowsOnlySelectedAudio(EffectKind effect, int bands)
+    {
+        var layer = MakeLayer(effect, false);
+        layer.Spatial.Density = 1;
+        layer.Source.Kind = bands == 0 ? ControlSourceKind.OverallLevel : ControlSourceKind.AudioBand;
+        layer.Source.BandLayout = bands == 3 ? FrequencyBandLayout.ThreeBands : FrequencyBandLayout.EightBands;
+        for (int index = 0; index < Math.Max(1, bands); index++)
+        {
+            if (bands == 3) layer.Source.ThreeBand = index;
+            else layer.Source.Band = index;
+            var spectrum = new double[Math.Max(1, bands)];
+            spectrum[index] = .05;
+            var audio = AudioAnalysisSnapshot.Silence with
+            {
+                RawLevel = bands == 0 ? .05 : 0, BuilderSpectrum = spectrum, BuilderThreeBandSpectrum = spectrum
+            };
+            int previous = -1;
+            foreach (var strength in new[] { 0, .1, .5, 1, 3 })
+            {
+                layer.Source.ReactionStrength = strength;
+                Assert.Equal(0, Render(layer, AudioAnalysisSnapshot.Silence).CountLitVoxels());
+                var count = Render(layer, audio).CountLitVoxels();
+                if (strength == 0) Assert.Equal(0, count);
+                Assert.True(count > previous);
+                previous = count;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(ControlSourceKind.OverallLevel)]
+    [InlineData(ControlSourceKind.AudioBand)]
+    [InlineData(ControlSourceKind.BeatTrigger)]
+    public void RainAtMatchedTimesRetainsVisibleDropsAsInputRises(ControlSourceKind kind)
+    {
+        var rain = MakeLayer(EffectKind.Rain, false);
+        rain.Spatial.Density = 1;
+        rain.Timing.Lifetime = 1;
+        rain.Source.Kind = kind;
+        rain.Source.Band = 0;
+        foreach (var time in new[] { .15, .9, 2.1 })
+        {
+            var previous = new VoxelColor[512];
+            foreach (var level in new[] { 0, .000001, .02, .05, .15, .5, 1 })
+            {
+                var audio = AudioAnalysisSnapshot.Silence with
+                {
+                    RawLevel = level, BuilderSpectrum = [level], BeatEnvelope = level
+                };
+                var cells = Cells(Render(rain, audio, time));
+                if (level <= .000001) Assert.All(cells, c => Assert.False(c.IsLit));
+                for (var i = 0; i < cells.Length; i++)
+                    Assert.True(cells[i].R >= previous[i].R);
+                previous = cells;
+            }
+            Assert.Contains(previous, c => c.R >= 64);
+        }
     }
 
     private static LayerDefinition MakeLayer(EffectKind effect, bool audioDrivenIntensity) => new()

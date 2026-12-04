@@ -68,7 +68,7 @@ public sealed class VisualizerBuilderViewModelTests
             Assert.False(viewModel.HasPendingDiscard);
             Assert.Equal(example.Name, viewModel.Name);
             Assert.Equal(EffectKind.SpectrumColumns, viewModel.SelectedLayer!.Effect);
-            Assert.True(viewModel.IsDirty);
+            Assert.False(viewModel.IsDirty);
             Assert.Equal(savedJson, await File.ReadAllTextAsync(savedPath));
             Assert.Single(Directory.EnumerateFiles(store.DirectoryPath));
         }
@@ -79,7 +79,7 @@ public sealed class VisualizerBuilderViewModelTests
     }
 
     [Fact]
-    public async Task NewAndEditingAreDirtyAndSuccessfulSaveClearsDirtyState()
+    public async Task NewIsCleanAndSuccessfulSaveClearsEdits()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"led-cube-builder-{Guid.NewGuid():N}");
         try
@@ -87,6 +87,8 @@ public sealed class VisualizerBuilderViewModelTests
             var viewModel = new VisualizerBuilderViewModel(new JsonVisualizerDefinitionStore(directory));
 
             viewModel.NewCommand.Execute(null);
+            Assert.False(viewModel.IsDirty);
+            viewModel.Description = "Changed";
             Assert.True(viewModel.IsDirty);
             Assert.EndsWith(" *", viewModel.DocumentTitle, StringComparison.Ordinal);
 
@@ -229,9 +231,9 @@ public sealed class VisualizerBuilderViewModelTests
     public void EffectConversionUpdatesOnlyAutomaticLayerNames()
     {
         var automatic = NewBuilder().SelectedLayer!;
-        Assert.Equal("Volume 1", automatic.Name);
+        Assert.Equal("Volume", automatic.Name);
         automatic.Effect = EffectKind.Rain;
-        Assert.Equal("Rain 1", automatic.Name);
+        Assert.Equal("Rain", automatic.Name);
 
         automatic.Name = "Bass Rain";
         automatic.Effect = EffectKind.Pulse;
@@ -247,6 +249,8 @@ public sealed class VisualizerBuilderViewModelTests
             var store = new JsonVisualizerDefinitionStore(directory);
             var viewModel = new VisualizerBuilderViewModel(store);
             viewModel.NewCommand.Execute(null);
+            Assert.False(viewModel.IsDirty);
+            viewModel.Description = "Changed";
             Assert.True(await viewModel.SaveAsCurrentAsync("First Show"));
             var firstPath = store.PathForName("First Show");
 
@@ -275,6 +279,8 @@ public sealed class VisualizerBuilderViewModelTests
             var store = new JsonVisualizerDefinitionStore(directory);
             var viewModel = new VisualizerBuilderViewModel(store);
             viewModel.NewCommand.Execute(null);
+            Assert.False(viewModel.IsDirty);
+            viewModel.Description = "Changed";
             Assert.True(await viewModel.SaveAsCurrentAsync("Protected"));
             viewModel.SelectedLayer!.IntensityPercent = 25;
 

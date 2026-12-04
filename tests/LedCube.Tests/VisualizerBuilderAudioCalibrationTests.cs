@@ -135,6 +135,37 @@ public sealed class VisualizerBuilderAudioCalibrationTests
         Assert.True(beat.IsBeat);
     }
 
+    [Theory]
+    [InlineData(ControlSourceKind.OverallLevel)]
+    [InlineData(ControlSourceKind.AudioBand)]
+    [InlineData(ControlSourceKind.BeatTrigger)]
+    public void RainGoesDarkAfterPcmFallsSilent(ControlSourceKind kind)
+    {
+        var analyzer = new SpectrumAnalyzer();
+        var input = new PcmFeed(analyzer);
+        var rain = new LayerDefinition { Effect = EffectKind.Rain };
+        rain.Source.Kind = kind;
+        rain.Source.Band = 1;
+        rain.Source.ReactionStrength = 3;
+        var runtime = new CustomVisualizerRuntime(new() { Layers = [rain] });
+        var scene = new VoxelScene(8, 8, 8);
+        var frame = new VisualizationFrame(TimeSpan.Zero, TimeSpan.Zero, 0, DeviceCapabilities.Rgb);
+        int lit = 0;
+        analyzer.SnapshotAvailable += (_, snapshot) =>
+        {
+            runtime.Render(scene, snapshot, frame);
+            lit = Math.Max(lit, scene.CountLitVoxels());
+        };
+        input.Play(Music(.02, .10, .07), blocks: 18);
+        input.Play(Music(.65, .10, .07), blocks: 8);
+        Assert.True(lit > 0);
+        input.Play((_, _) => 0, blocks: 180);
+        Assert.Equal(0, scene.CountLitVoxels());
+        lit = 0;
+        input.Play((_, _) => 0, blocks: 20);
+        Assert.Equal(0, lit);
+    }
+
     private static AudioAnalysisSnapshot Analyze(Func<double, double, double> signal, int sensitivity = 100) =>
         new PcmFeed(new SpectrumAnalyzer { SensitivityPercent = sensitivity }).Play(signal, blocks: 24);
 

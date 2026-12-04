@@ -10,9 +10,9 @@ namespace LedCube.App.ViewModels;
 public enum BuilderMode { Simple, Advanced, Expert }
 public sealed record SaveAsDialogRequest(string SuggestedName, bool ConfirmOverwrite);
 
-public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
+public sealed partial class VisualizerBuilderViewModel : INotifyPropertyChanged
 {
-    private enum PendingDocumentAction { None, New, Open, Preset }
+    private enum PendingDocumentAction { None, New, Open, Preset, Close, Delete }
 
     private readonly JsonVisualizerDefinitionStore _store;
     private string _id = Guid.NewGuid().ToString("N");
@@ -26,20 +26,29 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     private VisualizerDefinition? _pendingPreset;
     private BuilderMode _selectedMode;
     private EffectKind _effectToAdd = EffectKind.FullVolume;
-    private string _status = "Select Try It Now to preview the starter layer.";
+    private string _status = "Screen preview uses simulated audio.";
     private string _validationMessage = string.Empty;
     private bool _isDirty;
     private PendingDocumentAction _pendingAction;
 
     public VisualizerBuilderViewModel(JsonVisualizerDefinitionStore? store = null)
     {
+        Layers.CollectionChanged += (_, _) =>
+        {
+            _positionsChanged = true;
+            for (var i = 0; i < Layers.Count; i++) Layers[i].Position = i + 1;
+            OnPropertyChanged(nameof(EditingTarget));
+            OnPropertyChanged(nameof(HasLayerOverlap));
+            NotifyLayerOrderActions();
+        };
         _store = store ?? new JsonVisualizerDefinitionStore();
-        var starter = CreateLayer(EffectKind.FullVolume, 1);
+        var starter = CreateLayer(EffectKind.FullVolume);
         starter.Color.Brightness = .5;
         var editor = new LayerEditorViewModel(starter, DefinitionChanged);
         Layers.Add(editor);
         SelectedLayer = editor;
         Runtime = new CustomVisualizerRuntime(BuildDefinition());
+        ResetHistory();
         Presets = VisualizerPresets.CreateAll();
         SelectedPreset = Presets[0];
         NewCommand = new RelayCommand(RequestNew);
@@ -66,7 +75,6 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     public ObservableCollection<LayerEditorViewModel> Layers { get; } = [];
     public ObservableCollection<SavedVisualizerInfo> SavedVisualizers { get; } = [];
     public IReadOnlyList<VisualizerDefinition> Presets { get; }
-    public IReadOnlyList<BuilderMode> Modes { get; } = Enum.GetValues<BuilderMode>();
     public IReadOnlyList<string> EffectChoices => BuilderLabels.EffectChoices;
     public IReadOnlyList<string> SourceChoices => BuilderLabels.SourceChoices;
     public IReadOnlyList<string> ColorMappingChoices => BuilderLabels.ColorMappingChoices;
@@ -102,18 +110,75 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     public string Status { get => _status; private set => Set(ref _status, value); }
     public string ValidationMessage { get => _validationMessage; private set { if (Set(ref _validationMessage, value)) OnPropertyChanged(nameof(HasValidationMessage)); } }
     public bool HasValidationMessage => !string.IsNullOrWhiteSpace(ValidationMessage);
-    public bool IsDirty { get => _isDirty; private set { if (Set(ref _isDirty, value)) OnPropertyChanged(nameof(DocumentTitle)); } }
+    public bool IsDirty
+    {
+        get => _isDirty;
+        private set
+        {
+            if (!Set(ref _isDirty, value)) return;
+            OnPropertyChanged(nameof(DocumentTitle));
+            if (!value && HasPendingDiscard && _pendingAction != PendingDocumentAction.Delete) ClearPendingAction();
+        }
+    }
     public bool HasPendingDiscard => _pendingAction != PendingDocumentAction.None;
-    public string DiscardPrompt => "You have unsaved changes. Discard them and continue?";
+    public string DiscardPrompt => _pendingAction == PendingDocumentAction.Delete
+        ? $"Delete the saved visualizer “{_pendingDelete?.Name}”?"
+        : "You have unsaved changes. Discard them and continue?";
+    public string ConfirmLabel => _pendingAction == PendingDocumentAction.Delete ? "Delete" : "Discard & Continue";
     public LayerEditorViewModel? SelectedLayer
     {
         get => _selectedLayer;
         set
         {
             value?.SetMode(SelectedMode);
-            Set(ref _selectedLayer, value);
+            if (!Set(ref _selectedLayer, value)) return;
+            OnPropertyChanged(nameof(EditingTarget));
+            OnPropertyChanged(nameof(PickerEffect));
+            OnPropertyChanged(nameof(HasSelectedLayer));
+            NotifyLayerOrderActions();
+            if (!_positionsChanged && _current is not null)
+                _current = _current with { Selection = Layers.IndexOf(value!) };
         }
     }
+    public bool HasSelectedLayer => SelectedLayer is not null;
+    private int SelectedLayerIndex => SelectedLayer is { } layer ? Layers.IndexOf(layer) : -1;
+    public bool CanMoveLayerUp => SelectedLayerIndex > 0;
+    public bool CanMoveLayerDown => SelectedLayerIndex is var index && index >= 0 && index < Layers.Count - 1;
+
+    private void NotifyLayerOrderActions()
+    {
+        OnPropertyChanged(nameof(CanMoveLayerUp));
+        OnPropertyChanged(nameof(CanMoveLayerDown));
+    }
+
+    public string? PickerEffect
+    {
+        get => SelectedLayer?.EffectChoice;
+        set
+        {
+            if (value is null || !EffectChoices.Contains(value)) return;
+            if (SelectedLayer is { } layer) layer.EffectChoice = value;
+        }
+    }
+
+    public string EditingTarget => SelectedLayer is { } layer
+        ? $"Editing layer {layer.Position} · {layer.Name}"
+        : "Select a layer";
+    public bool HasLayerOverlap => Layers.Count > 1;
+
+    public void LayerToggledByUser(LayerEditorViewModel layer, bool enabled)
+    {
+        if (!Layers.Contains(layer)) return;
+        layer.Enabled = enabled;
+        if (enabled) SelectedLayer = layer;
+    }
+
+    public bool EffectDetailsOpen
+    {
+        get => ShowAdvancedControls;
+        set => SelectedMode = value ? BuilderMode.Advanced : BuilderMode.Simple;
+    }
+
     public SavedVisualizerInfo? SelectedSavedVisualizer { get => _selectedSavedVisualizer; set => Set(ref _selectedSavedVisualizer, value); }
     public VisualizerDefinition? SelectedPreset { get => _selectedPreset; set => Set(ref _selectedPreset, value); }
 
@@ -138,6 +203,7 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
             SelectedLayer?.SetMode(value);
             OnPropertyChanged(nameof(ShowAdvancedControls));
             OnPropertyChanged(nameof(ShowExpertControls));
+            OnPropertyChanged(nameof(EffectDetailsOpen));
         }
     }
 
@@ -155,25 +221,36 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         if (!UpdateRuntime()) return false;
+        var document = BuildDefinition();
+        var generation = _generation;
         var oldName = Name;
-        Name = name.Trim();
+        document.Name = name.Trim();
         try
         {
-            _currentPath = await _store.SaveAsAsync(BuildDefinition(), Name, overwrite).ConfigureAwait(true);
+            var path = await _store.SaveAsAsync(document, document.Name, overwrite).ConfigureAwait(true);
+            if (generation != _generation) return true;
+            _currentPath = path;
+            if (Name == oldName && oldName != document.Name)
+            {
+                RenameHistory(_undo, oldName, document.Name);
+                RenameHistory(_redo, oldName, document.Name);
+                _name = document.Name;
+                OnPropertyChanged(nameof(Name));
+                OnPropertyChanged(nameof(DocumentTitle));
+                UpdateRuntime();
+            }
+            SavedBaseline(document);
             await RefreshSavedAsync().ConfigureAwait(true);
-            IsDirty = false;
             Status = $"Saved {Path.GetFileName(_currentPath)}.";
             return true;
         }
         catch (VisualizerFileExistsException)
         {
-            Name = oldName;
             Status = "A saved visualizer with that name already exists. Confirm overwrite or choose another name.";
             return false;
         }
         catch (Exception)
         {
-            Name = oldName;
             Status = "Could not save this visualizer. Check the storage location and try again.";
             return false;
         }
@@ -187,21 +264,13 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
 
     private void NewCore()
     {
-        _id = Guid.NewGuid().ToString("N");
-        _currentPath = null;
-        _name = "My Visualizer";
-        _description = string.Empty;
-        OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(Description));
-        Layers.Clear();
-        AddLayer();
-        IsDirty = true;
-        Status = "New visualizer ready. Choose an effect, then preview it.";
+        Load(new VisualizerDefinition { Name = "My Visualizer", Layers = [CreateLayer(_effectToAdd)] }, null);
+        Status = "New visualizer ready.";
     }
 
     private void AddLayer()
     {
-        var definition = CreateLayer(_effectToAdd, Layers.Count + 1);
+        var definition = CreateLayer(_effectToAdd);
         var editor = new LayerEditorViewModel(definition, DefinitionChanged);
         Layers.Add(editor);
         SelectedLayer = editor;
@@ -209,11 +278,11 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
         Status = $"Added {BuilderLabels.Effect(_effectToAdd)}. It is ready to preview.";
     }
 
-    private static LayerDefinition CreateLayer(EffectKind effect, int number)
+    private static LayerDefinition CreateLayer(EffectKind effect)
     {
         var layer = new LayerDefinition
         {
-            Name = $"{BuilderLabels.Effect(effect)} {number}", Effect = effect,
+            Name = BuilderLabels.Effect(effect), Effect = effect,
             Source = new ControlSourceDefinition { Kind = ControlSourceKind.Constant, Constant = 1 },
             Color = new ColorMappingDefinition
             {
@@ -278,10 +347,13 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
 
     private void MoveLayer(int offset)
     {
-        if (SelectedLayer is null) return;
-        var oldIndex = Layers.IndexOf(SelectedLayer); var newIndex = oldIndex + offset;
-        if (newIndex < 0 || newIndex >= Layers.Count) return;
-        Layers.Move(oldIndex, newIndex); DefinitionChanged();
+        if (SelectedLayer is not { } layer) return;
+        var oldIndex = Layers.IndexOf(layer);
+        var newIndex = oldIndex + offset;
+        if (oldIndex < 0 || newIndex < 0 || newIndex >= Layers.Count) return;
+        Layers.Move(oldIndex, newIndex);
+        SelectedLayer = layer;
+        DefinitionChanged();
     }
 
     private void RequestUsePreset()
@@ -295,7 +367,7 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     {
         var copy = VisualizerDefinitionSerializer.Deserialize(VisualizerDefinitionSerializer.Serialize(preset));
         copy.Id = Guid.NewGuid().ToString("N");
-        Load(copy, null, true);
+        Load(copy, null);
         Status = $"Loaded example: {copy.Name}. Customize it, preview it, then save.";
     }
 
@@ -322,12 +394,26 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
         if (!UpdateRuntime() || _currentPath is null) return;
         try
         {
-            _currentPath = await _store.SaveAsync(BuildDefinition(), _currentPath).ConfigureAwait(true);
+            var generation = _generation;
+            var document = BuildDefinition();
+            await _store.SaveAsync(document, _currentPath).ConfigureAwait(true);
+            if (generation != _generation) return;
+            SavedBaseline(document);
             await RefreshSavedAsync().ConfigureAwait(true);
-            IsDirty = false;
             Status = $"Saved {Path.GetFileName(_currentPath)}.";
         }
         catch (Exception) { Status = "Could not save this visualizer. Check the storage location and try again."; }
+    }
+
+    // Studio plays the saved snapshot without opening it in (or resetting) Builder.
+    internal async Task<VisualizerDefinition> ReadSavedForPlaybackAsync(SavedVisualizerInfo saved)
+    {
+        if (!SavedVisualizers.Contains(saved))
+            throw new VisualizerDefinitionException("That saved visualizer is no longer listed.");
+        var definition = await _store.LoadAsync(saved.Path).ConfigureAwait(false);
+        if (definition.Id != saved.Id || definition.Name != saved.Name)
+            throw new VisualizerDefinitionException("That saved visualizer has changed.");
+        return definition;
     }
 
     private Task RequestOpenAsync()
@@ -341,8 +427,17 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     {
         try
         {
+            var generation = _generation;
+            var beforeOpen = _current?.Json;
             var definition = await _store.LoadAsync(saved.Path).ConfigureAwait(true);
-            Load(definition, saved.Path, false);
+            if (generation != _generation) return;
+            if (IsDirty && _current?.Json != beforeOpen)
+            {
+                _pendingOpen = saved;
+                SetPendingAction(PendingDocumentAction.Open);
+                return;
+            }
+            Load(definition, saved.Path);
             Status = $"Opened {definition.Name}.";
         }
         catch (Exception) { Status = "Could not open this visualizer. The file may be invalid or unsupported."; }
@@ -350,10 +445,12 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
 
     private async Task ContinueDiscardAsync()
     {
-        var action = _pendingAction; var saved = _pendingOpen; var preset = _pendingPreset;
+        var action = _pendingAction; var saved = _pendingOpen; var preset = _pendingPreset; var deletion = _pendingDelete;
         ClearPendingAction();
         switch (action)
         {
+            case PendingDocumentAction.Close: CloseApproved?.Invoke(); break;
+            case PendingDocumentAction.Delete when deletion is not null: await DeleteAsync(deletion); break;
             case PendingDocumentAction.New: NewCore(); break;
             case PendingDocumentAction.Open when saved is not null: await OpenCoreAsync(saved).ConfigureAwait(true); break;
             case PendingDocumentAction.Preset when preset is not null: UsePresetCore(preset); break;
@@ -364,13 +461,17 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
     {
         _pendingAction = action;
         OnPropertyChanged(nameof(HasPendingDiscard));
-        Status = "Unsaved changes have not been discarded.";
+        OnPropertyChanged(nameof(DiscardPrompt));
+        OnPropertyChanged(nameof(ConfirmLabel));
+
     }
 
     private void ClearPendingAction()
     {
-        _pendingAction = PendingDocumentAction.None; _pendingOpen = null; _pendingPreset = null;
+        _pendingAction = PendingDocumentAction.None; _pendingOpen = null; _pendingPreset = null; _pendingDelete = null;
         OnPropertyChanged(nameof(HasPendingDiscard));
+        OnPropertyChanged(nameof(DiscardPrompt));
+        OnPropertyChanged(nameof(ConfirmLabel));
     }
 
     private async Task RefreshSavedAsync()
@@ -382,15 +483,28 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
                                   ?? SavedVisualizers.FirstOrDefault();
     }
 
-    private void Load(VisualizerDefinition definition, string? path, bool dirty)
+    private void Load(VisualizerDefinition definition, string? path)
     {
-        _id = definition.Id; _currentPath = path; _name = definition.Name; _description = definition.Description;
-        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Description));
-        Layers.Clear();
-        foreach (var layer in definition.Layers) Layers.Add(new LayerEditorViewModel(layer, DefinitionChanged));
-        SelectedLayer = Layers.FirstOrDefault();
-        UpdateRuntime();
-        IsDirty = dirty;
+        ClearPendingAction();
+        _generation++;
+        _currentPath = path;
+        ApplyDocument(definition, 0);
+        ResetHistory();
+    }
+
+    private void ApplyDocument(VisualizerDefinition definition, int selection)
+    {
+        _restoring = true;
+        try
+        {
+            _id = definition.Id; _name = definition.Name; _description = definition.Description;
+            OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Description));
+            Layers.Clear();
+            foreach (var layer in definition.Layers) Layers.Add(new LayerEditorViewModel(layer, DefinitionChanged));
+            SelectedLayer = Layers.Count == 0 ? null : Layers[Math.Clamp(selection, 0, Layers.Count - 1)];
+            UpdateRuntime();
+        }
+        finally { _restoring = false; _positionsChanged = false; }
         OnPropertyChanged(nameof(DocumentTitle));
     }
 
@@ -402,7 +516,10 @@ public sealed class VisualizerBuilderViewModel : INotifyPropertyChanged
 
     private void DefinitionChanged()
     {
-        IsDirty = true;
+        OnPropertyChanged(nameof(PickerEffect));
+        OnPropertyChanged(nameof(EditingTarget));
+        if (_restoring) return;
+        RecordEdit();
         UpdateRuntime();
     }
 
@@ -447,26 +564,65 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
     private readonly LayerDefinition _definition;
     private string _colorValidationMessage = string.Empty;
     private bool _nameIsAutomatic;
+    private readonly string _initialRawName;
+    private readonly bool _initialCustomName;
+    private readonly EffectKind _initialEffect;
 
     public LayerEditorViewModel(LayerDefinition definition, Action changed)
     {
         (_definition, _changed) = (definition, changed);
-        _nameIsAutomatic = IsAutomaticName(definition.Name, definition.Effect);
+        (_initialRawName, _initialCustomName, _initialEffect) = (definition.Name, definition.HasCustomName, definition.Effect);
+        _nameIsAutomatic = !definition.HasCustomName && IsAutomaticName(definition.Name, definition.Effect);
+        ResetSavedAdjustments = new RelayCommand(() =>
+        {
+            SourcePhase = 0;
+            Phase = 0;
+            RainbowOffset = 0;
+            Offset = 0;
+            if (Effect == EffectKind.Particles) Decay = .5;
+        });
     }
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public RelayCommand ResetSavedAdjustments { get; }
+    public string SavedAdjustments
+    {
+        get
+        {
+            var values = new List<string>();
+            if (SourcePhase != 0) values.Add($"cycle offset {SourcePhase:P0}");
+            if (Phase != 0) values.Add($"motion offset {Phase:P0}");
+            if (RainbowOffset != 0) values.Add($"rainbow offset {RainbowOffset:P0}");
+            if (Offset != 0) values.Add($"start position {Offset:P0}");
+            if (Effect == EffectKind.Particles && Decay != .5) values.Add($"particle fade {Decay:P0}");
+            return string.Join(", ", values);
+        }
+    }
+    public bool HasSavedAdjustments => SavedAdjustments.Length > 0;
+
     public string Name
     {
-        get => _definition.Name;
+        get => _nameIsAutomatic ? BuilderLabels.Effect(Effect) : _definition.Name;
         set
         {
-            if (_definition.Name == value) return;
-            _definition.Name = value;
-            _nameIsAutomatic = false;
+            if (Name == value) return;
+            var initialAutomatic = !_initialCustomName && IsAutomaticName(_initialRawName, _initialEffect);
+            var restoresName = Effect == _initialEffect && value ==
+                (initialAutomatic ? BuilderLabels.Effect(Effect) : _initialRawName);
+            _definition.Name = restoresName ? _initialRawName : value;
+            _definition.HasCustomName = !restoresName || _initialCustomName;
+            _nameIsAutomatic = restoresName && initialAutomatic;
             OnPropertyChanged();
             _changed();
         }
     }
+    private int _position;
+    public int Position
+    {
+        get => _position;
+        internal set { if (_position != value) { _position = value; OnPropertyChanged(); } }
+    }
+
     public bool Enabled { get => _definition.Enabled; set => Set(_definition.Enabled, value, v => _definition.Enabled = v); }
     public EffectKind Effect
     {
@@ -474,7 +630,6 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
         set
         {
             if (_definition.Effect == value) return;
-            var suffix = _nameIsAutomatic ? AutomaticNameSuffix(_definition.Name) : string.Empty;
             _definition.Effect = value;
             // Converting an effect can narrow the valid range of shared fields.
             var minimumThickness = ThicknessMinimumPercent / 100;
@@ -493,7 +648,7 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
             }
             if (_nameIsAutomatic)
             {
-                _definition.Name = BuilderLabels.Effect(value) + suffix;
+                _definition.Name = BuilderLabels.Effect(value);
                 OnPropertyChanged(nameof(Name));
             }
             OnPropertyChanged();
@@ -690,7 +845,7 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
         EffectKind.Scanner => "Sweeps a plane back and forth with an optional fading trail.",
         _ => string.Empty
     };
-    public string ReactToLabel => "React To";
+    public string ReactToLabel => Effect == EffectKind.SpectrumColumns ? "Scale live bands" : "React To";
     public string AxisLabel => Effect switch
     {
         EffectKind.FullVolume => "Gradient Direction",
@@ -723,11 +878,11 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
             if (!ReactsToSource)
                 return SourceKind == ControlSourceKind.Constant
                     ? "The sweep keeps a steady brightness."
-                    : "The sweep keeps a steady brightness. Set Reaction Target to Brightness in Advanced to use this input.";
+                    : "The sweep keeps a steady brightness. Set Reaction Target to Brightness in More to use this input.";
 
             var effectHelp = Effect switch
             {
-                EffectKind.SpectrumColumns => "The eight frequency bands drive column heights. The selected input scales those heights together.",
+                EffectKind.SpectrumColumns => "The eight frequency bands drive column heights above a lit base. Constant shows the live bands directly. Automatic Pulse scales their heights over time.",
                 EffectKind.Pulse => "The selected input controls pulse size.",
                 EffectKind.Rain => "The selected input controls how many drops appear.",
                 EffectKind.Wave when !AudioDrivenIntensity => "The selected input controls wave amplitude.",
@@ -757,7 +912,8 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
         EffectKind.Particles when SourceKind == ControlSourceKind.BeatTrigger => "0% disables bursts. 100% is the baseline.",
         EffectKind.SpectrumColumns => "0% keeps the columns at their base height. 100% is the baseline.",
         EffectKind.Pulse => "0% stops audio-driven pulses. 100% is the baseline.",
-        EffectKind.Rain or EffectKind.Particles => "0% keeps the configured density. At 100%, audio fully controls the density.",
+        EffectKind.Particles => "0% stops particles. Silence produces none. Raise Strength for a denser stream.",
+        EffectKind.Rain => "0% stops the rain. Raise Strength for more drops when the selected audio input is active.",
         EffectKind.Wave or EffectKind.Helix or EffectKind.Sphere when !AudioDrivenIntensity =>
             "0% keeps the shape unmodulated. At 100%, audio fully controls the shape response.",
         _ => "0% turns off audio-driven brightness. 100% is the baseline."
@@ -902,8 +1058,15 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
         _changed();
     }
 
+    private void NotifySavedAdjustments()
+    {
+        OnPropertyChanged(nameof(SavedAdjustments));
+        OnPropertyChanged(nameof(HasSavedAdjustments));
+    }
+
     private void NotifyPresentation()
     {
+        NotifySavedAdjustments();
         NotifyEffectControls();
         NotifyModeControls();
         foreach (var property in new[]
@@ -920,7 +1083,11 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
     private bool Set<T>(T oldValue, T value, Action<T> assign, [CallerMemberName] string? name = null)
     {
         if (EqualityComparer<T>.Default.Equals(oldValue, value)) return false;
-        assign(value); OnPropertyChanged(name); _changed();
+        assign(value);
+        OnPropertyChanged(name);
+        if (name is nameof(SourcePhase) or nameof(Phase) or nameof(RainbowOffset) or nameof(Offset) or nameof(Decay))
+            NotifySavedAdjustments();
+        _changed();
         return true;
     }
 
@@ -934,13 +1101,14 @@ public sealed partial class LayerEditorViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
     private static string Format(RgbColorDefinition color) => $"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}";
-    private static bool IsAutomaticName(string name, EffectKind effect) =>
-        name == BuilderLabels.Effect(effect) || name.StartsWith(BuilderLabels.Effect(effect) + " ", StringComparison.Ordinal) &&
-        int.TryParse(name[(BuilderLabels.Effect(effect).Length + 1)..], out _);
-    private static string AutomaticNameSuffix(string name)
+    private static bool IsAutomaticName(string name, EffectKind effect)
     {
-        var index = name.LastIndexOf(' ');
-        return index >= 0 && int.TryParse(name[(index + 1)..], out _) ? name[index..] : string.Empty;
+        var label = BuilderLabels.Effect(effect);
+        if (name == label) return true;
+        if (!name.StartsWith(label + " ", StringComparison.Ordinal)) return false;
+        var suffix = name[(label.Length + 1)..];
+        return int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var position)
+            && position > 0 && suffix == position.ToString(CultureInfo.InvariantCulture);
     }
     private static bool TryParse(string value, out RgbColorDefinition color)
     {

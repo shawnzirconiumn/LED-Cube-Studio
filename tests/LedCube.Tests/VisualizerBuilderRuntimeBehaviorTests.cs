@@ -363,8 +363,7 @@ public sealed class VisualizerBuilderRuntimeBehaviorTests
 
             Assert.Equal(LitCoordinates(silentScene), LitCoordinates(activeScene));
             Assert.Equal(silentScene.GetStatistics(), activeScene.GetStatistics());
-            if (effect is EffectKind.FullVolume or EffectKind.Plane or EffectKind.Pulse ||
-                (effect == EffectKind.Particles && kind == ControlSourceKind.BeatTrigger))
+            if (effect is EffectKind.FullVolume or EffectKind.Plane or EffectKind.Pulse or EffectKind.Particles or EffectKind.Rain)
                 Assert.Equal(0, activeScene.CountLitVoxels());
             else if (effect == EffectKind.SpectrumColumns)
                 Assert.Equal(64, activeScene.CountLitVoxels());
